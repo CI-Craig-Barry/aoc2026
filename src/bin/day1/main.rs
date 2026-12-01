@@ -46,6 +46,7 @@ fn parse_ids(input: &[u8]) -> HashMap<i32, i32> {
     return ids;
 }
 
+/// Find the 3 highest occurence IDs given a sorting function & return the 3 highest multiplied
 fn sort_and_find_three_highest_multiplied<F>(ids: &HashMap<i32, i32>, sort_func: F) -> i64
 where
     F: FnMut(&&i32, &&i32) -> Ordering
