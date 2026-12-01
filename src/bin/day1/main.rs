@@ -28,14 +28,9 @@ fn parse_ids(input: &[u8]) -> HashMap<i32, i32> {
     let mut consumer = StringConsumer::from_bytes(input);
 
     //Maps ID to its occurrence count
-    let mut ids: HashMap<i32, i32> = HashMap::new();
+    let mut ids: HashMap<i32, i32> = HashMap::with_capacity(input.len() / 4);
 
-    loop {
-        if consumer.is_end()
-        {
-            break;
-        }
-
+    while !consumer.is_end() {
         let id = consumer.next_i32();
         consumer.skip(1); // Skip newline
 
@@ -47,17 +42,17 @@ fn parse_ids(input: &[u8]) -> HashMap<i32, i32> {
 }
 
 /// Find the 3 highest occurence IDs given a sorting function & return the 3 highest multiplied
-fn sort_and_find_three_highest_multiplied<F>(ids: &HashMap<i32, i32>, sort_func: F) -> i64
+fn sort_and_find_three_highest_multiplied<F>(ids: HashMap<i32, i32>, sort_func: F) -> i64
 where
-    F: FnMut(&&i32, &&i32) -> Ordering
+    F: FnMut(&(i32, i32), &(i32, i32)) -> Ordering
 {
-    //Retrieve the unique ID values
-    let mut id_keys: Vec<_> = ids.keys().collect();
+    //Change entries to a list of tuples
+    let mut entries: Vec<(i32, i32)> = ids.into_iter().collect();
 
-    //Sort the IDs by their occurence count, finding the 3 highest given the sort function
-    id_keys.select_nth_unstable_by(2, sort_func);
+    //Sort the IDs by their occurrence count, finding the 3 highest given the sort function
+    entries.select_nth_unstable_by(2, sort_func);
 
-    let result = *id_keys[0] * *id_keys[1] * *id_keys[2];
+    let result = entries[0].0 * entries[1].0 * entries[2].0;
     return result as i64
 }
 
@@ -65,16 +60,16 @@ where
 pub fn task1(input: &[u8]) -> i64 {
     let ids = parse_ids(input);
     // Sort keys ascending
-    let sort_func = |a_key: &&i32, b_key: &&i32| ids[b_key].cmp(&ids[a_key]);
+    let sort_func = |a: &(i32, i32), b: &(i32, i32)| b.1.cmp(&a.1);
 
-    return sort_and_find_three_highest_multiplied(&ids, sort_func);
+    return sort_and_find_three_highest_multiplied(ids, sort_func);
 }
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
     let ids = parse_ids(input);
     // Sort keys descending
-    let sort_func = |a_key: &&i32, b_key: &&i32| ids[a_key].cmp(&ids[b_key]);
+    let sort_func = |a: &(i32, i32), b: &(i32, i32)| a.1.cmp(&b.1);
 
-    return sort_and_find_three_highest_multiplied(&ids, sort_func);
+    return sort_and_find_three_highest_multiplied(ids, sort_func);
 }
