@@ -85,7 +85,7 @@ pub mod sample_utils {
     }
     
     pub fn is_end(&self) -> bool {
-      self.pos == self.len
+      self.pos >= self.len
     }
 
     pub fn skip(&mut self, amt: usize) {
