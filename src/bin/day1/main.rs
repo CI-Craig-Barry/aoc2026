@@ -56,7 +56,7 @@ fn parse_ids(input: &[u8]) -> [i32; 1000] {
             let chunk = u32::from_le_bytes(input[idx..idx + INT_BYTE_LEN].try_into().unwrap());
 
             // Represents b'0' in each byte pair & b'\n' at the highest byte, subtracting from
-            // each chunk converts from ascii to actual digits, so each byte now has the digits with
+            // each chunk converts from ascii to actual digits, so each byte now has the digits &
             // the highest byte containing all zeros to remove the newline
             let digits = chunk - 0x0A30_3030;
 
@@ -66,28 +66,18 @@ fn parse_ids(input: &[u8]) -> [i32; 1000] {
               (digits >> 16) as usize;
 
             ids[id] += 1;
-            idx += 4;
+            idx += INT_BYTE_LEN;
         }
     }
     // 2 character handling, same as above just skipping a byte (required for sample)
     else {
-        // Iterate 3 bytes at a time to utilize SIMD
-        while idx + 3 < input.len() {
-            // Load the bytes directly into a chunk, this does so in little endian order
-            // so bytes will be reversed
-            let chunk = u32::from_le_bytes(input[idx..idx + 3].try_into().unwrap());
+        let mut consumer = StringConsumer::from_bytes(input);
+        while !consumer.is_end() {
+            let id = consumer.next_i32();
+            consumer.skip(1); // Skip newline
 
-            // Represents b'0' in each byte pair & b'\n' at the highest byte, subtracting from
-            // each chunk converts from ascii to actual digits, so each byte now has the digits with
-            // the highest byte containing all zeros to remove the newline
-            let digits = chunk - 0x000A_3030;
-
-            // Disgusting bitwise math to align the digits
-            let id = (digits & 0xFF) as usize * 10 +
-              (digits >> 16) as usize * 10;
-
-            ids[id] += 1;
-            idx += 3;
+            // If doesn't exist, insert 0. Add 1 to result
+            ids[id as usize] += 1;
         }
     }
 
