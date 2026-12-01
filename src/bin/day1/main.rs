@@ -27,7 +27,7 @@ fn main() {
 fn parse_ids(input: &[u8]) -> HashMap<i32, i32> {
     let mut consumer = StringConsumer::from_bytes(input);
 
-    //Maps ID to its occurence count
+    //Maps ID to its occurrence count
     let mut ids: HashMap<i32, i32> = HashMap::new();
 
     loop {
@@ -54,8 +54,8 @@ where
     //Retrieve the unique ID values
     let mut id_keys: Vec<_> = ids.keys().collect();
 
-    //Sort the IDs by their occurence count descending
-    id_keys.sort_by(sort_func);
+    //Sort the IDs by their occurence count, finding the 3 highest given the sort function
+    id_keys.select_nth_unstable_by(2, sort_func);
 
     let result = *id_keys[0] * *id_keys[1] * *id_keys[2];
     return result as i64
@@ -64,6 +64,7 @@ where
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
     let ids = parse_ids(input);
+    // Sort keys ascending
     let sort_func = |a_key: &&i32, b_key: &&i32| ids[b_key].cmp(&ids[a_key]);
 
     return sort_and_find_three_highest_multiplied(&ids, sort_func);
@@ -72,6 +73,7 @@ pub fn task1(input: &[u8]) -> i64 {
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
     let ids = parse_ids(input);
+    // Sort keys descending
     let sort_func = |a_key: &&i32, b_key: &&i32| ids[a_key].cmp(&ids[b_key]);
 
     return sort_and_find_three_highest_multiplied(&ids, sort_func);
