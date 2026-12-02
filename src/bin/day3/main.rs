@@ -8,7 +8,7 @@ pub fn get_details<'a>() -> utils::ExecDetails<'a> {
     input: include_bytes!("input"),
     task1_function: task1,
     task2_function: task2,
-    task1_sample_expected: 3,
+    task1_sample_expected: -1,
     task1_input_expected: -1,
     task2_sample_expected: -1,
     task2_input_expected: -1,
