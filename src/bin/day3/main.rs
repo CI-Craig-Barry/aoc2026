@@ -1,4 +1,4 @@
-use std::cmp::min;
+use std::cmp::{max, min};
 use std::mem::forget;
 use std::time::Instant;
 use aoc2026::utils;
@@ -40,10 +40,12 @@ impl Grid
     )
   }
 
+
   fn coord_to_idx(&self, coord: (i32, i32)) -> usize
   {
     (coord.0 as usize + (coord.1 as usize * self.width))
   }
+
 
   fn is_real_pos (&self, x: i32, y: i32) -> bool {
     x >= 0 && x < self.width as i32 && y >= 0 && y < self.height as i32
@@ -51,37 +53,13 @@ impl Grid
 
   fn has_tree(&self, x_pos: i32, y_pos: i32) -> bool
   {
-    // No bounds checking
+    // Debug bounds check, shouldn't be required once validated
+    assert!(self.is_real_pos(x_pos, y_pos), "Attempted to check for tree outside of grid {} {}", x_pos, y_pos);
+
+    // No bounds checking, calling code must be correct
     let idx = self.coord_to_idx((x_pos, y_pos));
-    return self.trees[idx];
-
-    // With bounds checking
-    // if(self.is_real_pos(x_pos, y_pos))
-    // {
-    //   let idx = self.coord_to_idx((x_pos, y_pos));
-    //   return self.trees[idx];
-    // }
-
-    // false
+    self.trees[idx]
   }
-}
-
-fn is_unrotated_square(grid: &Grid, x_pos: i32, y_pos: i32, size: usize) -> bool
-{
-    // let tr = (x_pos + size as i32, y_pos);
-    // if(!grid.has_tree(tr.0, tr.1))
-    // {
-    //   return false;
-    // }
-
-    let br = (x_pos + size as i32, y_pos + size as i32);
-    if(!grid.has_tree(br.0, br.1))
-    {
-      return false;
-    }
-
-    let bl = (x_pos, y_pos + size as i32);
-    grid.has_tree(bl.0, bl.1)
 }
 
 // Given the top 2 indexes of a square (assumed trees & within the grid). Does this
@@ -89,12 +67,12 @@ fn is_unrotated_square(grid: &Grid, x_pos: i32, y_pos: i32, size: usize) -> bool
 // grid, must be managed by the caller
 fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: usize, idx2: usize) -> bool
 {
-  assert!(idx1 < idx2);
+  // assert!(idx1 < idx2);
 
   let size = idx2 - idx1;
 
   let br_idx = idx2 + (grid.width * size);
-  if(!grid.trees[br_idx])
+  if !grid.trees[br_idx]
   {
     return false;
   }
@@ -103,76 +81,58 @@ fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: usize, idx2: usize) -> 
   grid.trees[bl_idx]
 }
 
-fn find_num_squares_from_tl_point(grid: &Grid, x_pos: i32, y_pos: i32) -> usize
+/// Given the top-left & top-right points of a square determine if the grid
+/// contains a full square with rotation support
+fn is_diagonal_sq(
+  grid: &Grid,
+  tl: (i32, i32),
+  tr: (i32, i32)
+) -> bool
 {
-  let mut count = 0;
-  let possible_squares = min(grid.width - x_pos as usize - 1,
-                             grid.height - y_pos as usize - 1);
-
-  for size in 1i32..=possible_squares as i32
+  let vec_to_tr = (tr.0 - tl.0, tr.1 - tl.1);
+  let vec_to_tr_clockwise = (-vec_to_tr.1, vec_to_tr.0);
+  if !grid.has_tree(tr.0, tr.1)
   {
-    let tr = (x_pos + size, y_pos);
-    if(!grid.has_tree(tr.0, tr.1))
-    {
-      continue;
-    }
-    let br = (x_pos + size, y_pos + size);
-    if(!grid.has_tree(br.0, br.1))
-    {
-      continue;
-    }
-    let bl = (x_pos, y_pos + size);
-    if(grid.has_tree(bl.0, bl.1))
-    {
-      count += 1;
-    }
+    return false;
   }
 
-  count
+  let br = (tr.0 + vec_to_tr_clockwise.0, tr.1 + vec_to_tr_clockwise.1);
+  if !grid.has_tree(br.0, br.1)
+  {
+    return false;
+  }
+
+  let bl = (tl.0 + vec_to_tr_clockwise.0, tl.1 + vec_to_tr_clockwise.1);
+  grid.has_tree(bl.0, bl.1)
 }
 
-fn find_num_squares_from_tl_point_2(grid: &Grid, x_pos: i32, y_pos: i32) -> usize
+/// Find the number of rotated squares given the top left point position
+fn find_num_rotated_squares_from_tl_point(grid: &Grid, x_pos: i32, y_pos: i32) -> usize
 {
   let mut count = 0;
-  let possible_squares = (grid.width - x_pos as usize - 1) +
-      (grid.height - y_pos as usize - 1);
 
-  for size in 1i32..=possible_squares as i32
-  {
-    let num_tr_positions = size;
-    let mut vec_to_tr = (size, 0);
+  // Left boundary, x_pos - delta_y > 0 to prevent overflowing grid to the left
+  let max_y = min(grid.height, (y_pos + x_pos + 1) as usize);
 
-    // For each possible top right position
-    for _ in 0..num_tr_positions {
-      let tr = (x_pos + vec_to_tr.0, y_pos + vec_to_tr.1);
-      if(!grid.has_tree(tr.0, tr.1))
-      {
-        // Move diagonally towards bl of grid
-        vec_to_tr = (vec_to_tr.0 - 1, vec_to_tr.1 + 1);
-        continue;
-      }
-      let br = (tr.0 - vec_to_tr.1, tr.1 + vec_to_tr.0);
-      if(!grid.has_tree(br.0, br.1))
-      {
-        // Move diagonally towards bl of grid
-        vec_to_tr = (vec_to_tr.0 - 1, vec_to_tr.1 + 1);
-        continue;
-      }
-      let bl = (x_pos - vec_to_tr.1, y_pos + vec_to_tr.0);
-      if(grid.has_tree(bl.0, bl.1))
-      {
+  // Iterate each column from the maximum
+  for y in y_pos..max_y as i32 {
+    // Basic check that we can't exceed the right boundary
+    let max_x_1 = grid.width as i32; // (right boundary)
+    // Check that our points don't exceed the bottom of the grid, this works
+    // because the br.y = y + (x - x_pos), so br.y can't exceed height
+    let max_x_2 = x_pos + grid.height as i32 - y; //(bottom boundary)
+
+    for x in (x_pos + 1)..min(max_x_1, max_x_2) {
+      if is_diagonal_sq(grid, (x_pos, y_pos), (x, y)) {
         count += 1;
       }
-
-      // Move diagonally towards bl of grid
-      vec_to_tr = (vec_to_tr.0 - 1, vec_to_tr.1 + 1);
     }
   }
 
   count
 }
 
-#[allow(unused_variables)]
+
 pub fn task1(input: &[u8]) -> i64
 {
   let mut grid = Grid {
@@ -213,7 +173,7 @@ pub fn task1(input: &[u8]) -> i64
 
     //Iterate each other square with a tree on it until we hit the next row
     for &next_idx in grid.tree_idxs.iter().skip(i + 1) {
-      if(next_idx >= end_max_square_idx) {
+      if next_idx >= end_max_square_idx {
         break;
       }
 
@@ -232,7 +192,7 @@ pub fn task2(input: &[u8]) -> i64 {
     width: 0,
     height: 1,
     trees: Vec::with_capacity(input.len()),
-    tree_idxs: Vec::with_capacity(input.len())
+    tree_idxs: vec![]
   };
 
   //Parse grid
@@ -256,7 +216,7 @@ pub fn task2(input: &[u8]) -> i64 {
   for y in 0..grid.height {
     for x in 0..grid.width {
       if grid.has_tree(x as i32, y as i32) {
-        count += find_num_squares_from_tl_point_2(&grid, x as i32, y as i32) as i64;
+        count += find_num_rotated_squares_from_tl_point(&grid, x as i32, y as i32) as i64;
       }
     }
   }
