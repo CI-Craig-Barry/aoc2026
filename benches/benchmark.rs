@@ -99,5 +99,5 @@ fn day11_bench(crit: &mut Criterion)
 }
 
 // criterion_group!(benches, day1_bench, day2_bench, day3_bench, day4_bench, day5_bench, day6_bench, day7_bench, day8_bench, day9_bench, day10_bench, day11_bench);
-criterion_group!(benches, day2_bench);
+criterion_group!(benches, day3_bench);
 criterion_main!(benches);
