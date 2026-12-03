@@ -1,6 +1,4 @@
-use std::cmp::{max, min};
-use std::mem::forget;
-use std::time::Instant;
+use std::cmp::min;
 use aoc2026::utils;
 
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
@@ -43,7 +41,7 @@ impl Grid
 
   fn coord_to_idx(&self, coord: (i32, i32)) -> usize
   {
-    (coord.0 as usize + (coord.1 as usize * self.width))
+    coord.0 as usize + (coord.1 as usize * self.width)
   }
 
 
@@ -77,7 +75,7 @@ fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: usize, idx2: usize) -> 
     return false;
   }
 
-  let bl_idx = idx1 + (grid.width * size);;
+  let bl_idx = idx1 + (grid.width * size);
   grid.trees[bl_idx]
 }
 
