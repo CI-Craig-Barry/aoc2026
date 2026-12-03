@@ -20,28 +20,29 @@ fn main() {
   utils::exec(&get_details());
 }
 
-struct Grid
+struct Grid<'a>
 {
   width: usize,
+  stride: usize, // Length of row in input, width + 1 in practice
   height: usize,
-  trees: Vec<bool>,
+  input: &'a [u8],
   tree_idxs: Vec<usize>
 }
 
-impl Grid
+impl Grid<'_>
 {
   fn idx_to_coord(&self, idx: usize) -> (i32, i32)
   {
     (
-      (idx % self.width) as i32,
-      (idx / self.height) as i32
+      (idx % self.stride) as i32,
+      (idx / (self.height + 1)) as i32
     )
   }
 
 
   fn coord_to_idx(&self, coord: (i32, i32)) -> usize
   {
-    coord.0 as usize + (coord.1 as usize * self.width)
+    coord.0 as usize + (coord.1 as usize * self.stride)
   }
 
 
@@ -56,7 +57,7 @@ impl Grid
 
     // No bounds checking, calling code must be correct
     let idx = self.coord_to_idx((x_pos, y_pos));
-    self.trees[idx]
+    self.input[idx] == b'#'
   }
 }
 
@@ -65,18 +66,18 @@ impl Grid
 // grid, must be managed by the caller
 fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: usize, idx2: usize) -> bool
 {
-  // assert!(idx1 < idx2);
+  assert!(idx1 < idx2);
 
   let size = idx2 - idx1;
 
-  let br_idx = idx2 + (grid.width * size);
-  if !grid.trees[br_idx]
+  let br_idx = idx2 + (grid.stride * size);
+  if grid.input[br_idx] != b'#'
   {
     return false;
   }
 
-  let bl_idx = idx1 + (grid.width * size);
-  grid.trees[bl_idx]
+  let bl_idx = idx1 + (grid.stride * size);
+  grid.input[bl_idx] == b'#'
 }
 
 /// Given the top-left & top-right points of a square determine if the grid
@@ -133,31 +134,21 @@ fn find_num_rotated_squares_from_tl_point(grid: &Grid, x_pos: i32, y_pos: i32) -
 
 pub fn task1(input: &[u8]) -> i64
 {
+  let width = input.len().isqrt();
+  let stride = width + 1;
+  let height = (input.len() / stride) + 1;
+
   let mut grid = Grid {
-    width: 0,
-    height: 1,
-    trees: Vec::with_capacity(input.len()),
+    width,
+    stride,
+    height,
+    input,
     tree_idxs: Vec::with_capacity(input.len())
   };
 
-  let mut idx = 0;
   //Parse grid
-  for &b in input {
-    if b == b'#' {
-      grid.tree_idxs.push(idx);
-      grid.trees.push(true);
-      idx += 1;
-    } else if b == b'.' {
-      grid.trees.push(false);
-      idx += 1;
-    } else if b == b'\n' {
-      // Get grid width
-      if grid.width == 0 {
-        grid.width = idx;
-      }
-
-      grid.height += 1;
-    }
+  for (idx, _b) in input.iter().enumerate().filter(|&(_, &b)| b == b'#') {
+    grid.tree_idxs.push(idx);
   }
 
   let mut count = 0;
@@ -166,7 +157,10 @@ pub fn task1(input: &[u8]) -> i64
     // let end_of_row_idx = ((root_idx / grid.width) + 1) * grid.width ;
     // The end of row given the max square size
     let grid_pos = grid.idx_to_coord(root_idx);
-    let max_size = min(grid.width - grid_pos.0 as usize, grid.height - grid_pos.1 as usize);
+    // Find max size of the the square is the length to the nearest boundary
+    // (only check down + right as those are the directions we are searching)
+    let max_size = min(grid.width - grid_pos.0 as usize,
+                       grid.height - grid_pos.1 as usize);
     let end_max_square_idx = root_idx + max_size;
 
     //Iterate each other square with a tree on it until we hit the next row
@@ -186,29 +180,17 @@ pub fn task1(input: &[u8]) -> i64
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
-  let mut grid = Grid {
-    width: 0,
-    height: 1,
-    trees: Vec::with_capacity(input.len()),
-    tree_idxs: vec![]
+  let width = input.len().isqrt();
+  let stride = width + 1;
+  let height = (input.len() / stride) + 1;
+
+  let grid = Grid {
+    width,
+    stride,
+    height,
+    input,
+    tree_idxs: vec![] // Don't need for this problem
   };
-
-  //Parse grid
-  for (idx, &b) in input.iter().enumerate() {
-    match b {
-      b'.' => grid.trees.push(false),
-      b'#' => grid.trees.push(true),
-      b'\n' => {
-        // Get grid width
-        if grid.width == 0 {
-          grid.width = idx;
-        }
-
-        grid.height += 1;
-      },
-      _ => panic!("Unknown char: {}", b)
-    }
-  }
 
   let mut count = 0i64;
   for y in 0..grid.height {
