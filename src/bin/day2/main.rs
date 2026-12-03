@@ -1,5 +1,4 @@
 use std::cmp::min;
-use std::time::Instant;
 use aoc2026::utils;
 
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
