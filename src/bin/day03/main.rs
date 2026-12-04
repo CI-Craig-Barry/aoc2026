@@ -143,7 +143,7 @@ pub fn task1(input: &[u8]) -> i64
     stride,
     height,
     input,
-    tree_idxs: Vec::with_capacity((width * height) / 3)
+    tree_idxs: Vec::with_capacity((width * height) / 10)
   };
 
   //Parse grid
