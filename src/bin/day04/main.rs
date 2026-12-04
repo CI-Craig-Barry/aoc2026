@@ -21,7 +21,7 @@ fn main() {
   utils::exec(&get_details());
 }
 
-fn check_program(program: &Vec<u8>, instructions: &Vec<u8>) -> bool
+fn check_program(program: &[u8], instructions: &Vec<u8>) -> bool
 {
   let mut instructions_copy = instructions.clone();
   let mut instruction_idx = 0;
@@ -30,13 +30,13 @@ fn check_program(program: &Vec<u8>, instructions: &Vec<u8>) -> bool
 
     if instruction != *program_instruction
     {
-      if *program_instruction != 0 && instruction != 0 {
+      if *program_instruction != b'?' && instruction != b'?' {
         return false
       }
       // If I sent a zero, but the program expects a zero. We learn nothing
       // If I sent a value, but the program expects a zero. We learn nothing
       // If I sent a zero, but program expects as value. That value is assigned from here on out
-      else if instruction == 0 && *program_instruction != 0 {
+      else if instruction == b'?' && *program_instruction != b'?' {
         instructions_copy[instruction_idx] = program_instruction.clone();
       }
     }
@@ -48,7 +48,7 @@ fn check_program(program: &Vec<u8>, instructions: &Vec<u8>) -> bool
   true
 }
 
-fn find_shortest_input(program: &Vec<u8>) -> u32
+fn find_shortest_input(program: &[u8]) -> u32
 {
   let mut input = vec![];
 
@@ -76,36 +76,17 @@ const INPUT_MAPPER: [u8; 128] = {
   mapper[b'?' as usize] = 0;
   mapper
 };
-pub fn parse_input(
-  input: &[u8],
-  concat_new_lines: bool,
-) -> Vec<u8>
-{
-
-
-  let mut program: Vec<u8> = Vec::with_capacity(input.len());
-  for &byte in input {
-    if(byte != b'\n')
-    {
-      program.push(INPUT_MAPPER[byte as usize]);
-    }
-  }
-
-  program
-}
 
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
   let mut count = 0;
 
-  let mut program: Vec<u8> = Vec::with_capacity(30);
-  for &byte in input {
-    if(byte != b'\n') {
-      program.push(INPUT_MAPPER[byte as usize]);
-    }
-    else {
-      count += find_shortest_input(&program);
-      program.clear()
+  let mut start_idx = 0;
+  for (idx, &byte) in input.iter().enumerate() {
+    if(byte == b'\n') {
+      let program_slice = &input[start_idx..idx];
+      count += find_shortest_input(&program_slice);
+      start_idx = idx + 1;
     }
   }
 
