@@ -95,7 +95,7 @@ pub fn task1(input: &[u8]) -> i64 {
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
-  let mut visits_remaining = vec![0; MAX_WAYPOINTS];
+  let mut visits_remaining = [0; MAX_WAYPOINTS];
   let num_steps = input.len();
 
   // Calculate number of times we can visit each waypoint by its index
