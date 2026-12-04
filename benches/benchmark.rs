@@ -1,40 +1,68 @@
 extern crate core;
 
 // use std::fmt::Display;
-use criterion::{Criterion, criterion_group, criterion_main};
+use std::io::IsTerminal;
+
+use criterion::Criterion;
+use aoc2026::memory::{self, Counting};
 use aoc2026::utils;
 
-#[path = "../src/bin/day1/main.rs"]
-mod day1;
-#[path = "../src/bin/day2/main.rs"]
-mod day2;
-#[path = "../src/bin/day3/main.rs"]
-mod day3;
-#[path = "../src/bin/day4/main.rs"]
-mod day4;
-#[path = "../src/bin/day5/main.rs"]
-mod day5;
-#[path = "../src/bin/day6/main.rs"]
-mod day6;
-#[path = "../src/bin/day7/main.rs"]
-mod day7;
-#[path = "../src/bin/day8/main.rs"]
-mod day8;
-#[path = "../src/bin/day9/main.rs"]
-mod day9;
+#[global_allocator]
+static ALLOC: Counting = Counting;
+
+#[path = "../src/bin/day01/main.rs"]
+mod day01;
+#[path = "../src/bin/day02/main.rs"]
+mod day02;
+#[path = "../src/bin/day03/main.rs"]
+mod day03;
+#[path = "../src/bin/day04/main.rs"]
+mod day04;
+#[path = "../src/bin/day05/main.rs"]
+mod day05;
+#[path = "../src/bin/day06/main.rs"]
+mod day06;
+#[path = "../src/bin/day07/main.rs"]
+mod day07;
+#[path = "../src/bin/day08/main.rs"]
+mod day08;
+#[path = "../src/bin/day09/main.rs"]
+mod day09;
 #[path = "../src/bin/day10/main.rs"]
 mod day10;
 #[path = "../src/bin/day11/main.rs"]
 mod day11;
 
-#[path = "../src/bin/day11/main.rs"]
+#[path = "../src/bin/day12/main.rs"]
 mod day12;
+
+/// Runs a task once under the counting allocator and prints its heap usage.
+fn report_memory(day: &str, task: &str, f: fn(&[u8]) -> i64, input: &[u8]) {
+  let (_, usage) = memory::track(|| f(input));
+  println!(
+    "{day}/{task}: peak heap {} ({} allocations)",
+    format_bytes(usage.peak_bytes),
+    usage.allocs
+  );
+}
+
+fn format_bytes(bytes: usize) -> String {
+  match bytes {
+    b if b >= 1 << 20 => format!("{:.2} MiB", b as f64 / (1 << 20) as f64),
+    b if b >= 1 << 10 => format!("{:.2} KiB", b as f64 / (1 << 10) as f64),
+    b => format!("{b} B"),
+  }
+}
 
 fn benchmark(
   crit: &mut Criterion,
   details: &utils::ExecDetails
 ) {
-  let mut group = crit.benchmark_group(format!("day{}", details.day));
+  let name = format!("day{:02}", details.day);
+  report_memory(&name, "task1", details.task1_function, details.input);
+  report_memory(&name, "task2", details.task2_function, details.input);
+
+  let mut group = crit.benchmark_group(name);
   group.bench_function("task1", |benchmark| {
     benchmark.iter(|| (details.task1_function)(&details.input))
   });
@@ -43,61 +71,35 @@ fn benchmark(
   });
 }
 
-fn day1_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day1::get_details());
-}
+/// Every day the benchmark knows about, in order.
+const DAYS: [fn() -> utils::ExecDetails<'static>; 12] = [
+  day01::get_details, day02::get_details, day03::get_details, day04::get_details,
+  day05::get_details, day06::get_details, day07::get_details, day08::get_details,
+  day09::get_details, day10::get_details, day11::get_details, day12::get_details,
+];
 
-fn day2_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day2::get_details());
-}
+/// Usage: `cargo bench --bench benchmark -- [DAY...]`, e.g. `-- 3 7`.
+/// With no days given, every day is run. Non-numeric arguments (such as the
+/// `--bench` flag cargo passes) are ignored.
+fn main() {
+  let mut days: Vec<usize> = std::env::args()
+    .skip(1)
+    .filter_map(|arg| arg.parse().ok())
+    .collect();
 
-fn day3_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day3::get_details());
-}
+  if days.is_empty() {
+    days = (1..=DAYS.len()).collect();
+  }
 
-fn day4_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day4::get_details());
+  // We skip criterion's own arg parsing (it would reject the day numbers),
+  // so set coloring the way its default `--color auto` would.
+  let mut crit = Criterion::default()
+    .with_output_color(std::io::stdout().is_terminal());
+  for day in days {
+    match DAYS.get(day.wrapping_sub(1)) {
+      Some(get_details) => benchmark(&mut crit, &get_details()),
+      None => eprintln!("No such day: {day} (expected 1-{})", DAYS.len()),
+    }
+  }
+  crit.final_summary();
 }
-
-fn day5_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day5::get_details());
-}
-
-fn day6_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day6::get_details());
-}
-
-fn day7_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day7::get_details());
-}
-
-fn day8_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day8::get_details());
-}
-
-fn day9_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day9::get_details());
-}
-
-fn day10_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day10::get_details());
-}
-
-fn day11_bench(crit: &mut Criterion)
-{
-  benchmark(crit, &day11::get_details());
-}
-
-// criterion_group!(benches, day1_bench, day2_bench, day3_bench, day4_bench, day5_bench, day6_bench, day7_bench, day8_bench, day9_bench, day10_bench, day11_bench);
-criterion_group!(benches, day3_bench);
-criterion_main!(benches);
