@@ -15,7 +15,6 @@ pub fn get_details<'a>() -> utils::ExecDetails<'a> {
     task2_input_expected: 906,
   };
 }
-
 fn main() {
   utils::exec(&get_details());
 }

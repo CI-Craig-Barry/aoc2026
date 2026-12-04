@@ -25,24 +25,26 @@ fn check_program(program: &[u8], instructions: &Vec<u8>) -> bool
 {
   let mut instructions_copy = instructions.clone();
   let mut instruction_idx = 0;
-  for program_instruction in program {
+  let instructions_size = instructions.len();
+
+  for &program_instruction in &program[instructions_size..program.len()] {
     let instruction = instructions_copy[instruction_idx];
 
-    if instruction != *program_instruction
+    if instruction != program_instruction
     {
-      if *program_instruction != b'?' && instruction != b'?' {
-        return false
-      }
-      // If I sent a zero, but the program expects a zero. We learn nothing
-      // If I sent a value, but the program expects a zero. We learn nothing
-      // If I sent a zero, but program expects as value. That value is assigned from here on out
-      else if instruction == b'?' && *program_instruction != b'?' {
-        instructions_copy[instruction_idx] = program_instruction.clone();
+      let program_instruction_empty = program_instruction != b'?';
+      if program_instruction_empty {
+        if instruction != b'?' {
+          return false
+        }
+        else {
+          instructions_copy[instruction_idx] = program_instruction;
+        }
       }
     }
 
     instruction_idx += 1;
-    instruction_idx %= instructions_copy.len()
+    instruction_idx %= instructions_size;
   }
 
   true
@@ -50,32 +52,19 @@ fn check_program(program: &[u8], instructions: &Vec<u8>) -> bool
 
 fn find_shortest_input(program: &[u8]) -> u32
 {
-  let mut input = vec![];
+  let mut input = Vec::with_capacity(16);
 
-  for instruction_idx in 0..program.len() {
-    let instruction = program[instruction_idx];
+  for &instruction in program {
     input.push(instruction);
 
     if check_program(&program, &input)
     {
-      return instruction_idx as u32 + 1;
+      return input.len() as u32;
     }
   }
 
   panic!("Failed to solve {:?}", program);
 }
-
-const INPUT_MAPPER: [u8; 128] = {
-  let mut mapper: [u8; 128] = [0; 128];
-  mapper[b'r' as usize] = 1;
-  mapper[b'o' as usize] = 2;
-  mapper[b'y' as usize] = 3;
-  mapper[b'g' as usize] = 4;
-  mapper[b'b' as usize] = 5;
-  mapper[b'v' as usize] = 6;
-  mapper[b'?' as usize] = 0;
-  mapper
-};
 
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
@@ -83,7 +72,7 @@ pub fn task1(input: &[u8]) -> i64 {
 
   let mut start_idx = 0;
   for (idx, &byte) in input.iter().enumerate() {
-    if(byte == b'\n') {
+    if byte == b'\n' {
       let program_slice = &input[start_idx..idx];
       count += find_shortest_input(&program_slice);
       start_idx = idx + 1;
@@ -95,22 +84,21 @@ pub fn task1(input: &[u8]) -> i64 {
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
-  let mut program: Vec<u8> = Vec::with_capacity(input.len());
-  for &byte in input {
-    if(byte != b'\n') {
-      program.push(INPUT_MAPPER[byte as usize]);
+  let filtered: Vec<u8> = input
+    .iter()
+    .copied()
+    .filter(|&b| b != b'\n')
+    .collect();
+
+  let mut cur_program = Vec::with_capacity(2048);
+
+  for instruction in &filtered {
+    cur_program.push(*instruction);
+
+    if check_program(&filtered, &cur_program) {
+      return cur_program.len() as i64;
     }
   }
 
-  let mut cur_program = vec![];
-
-  for (idx, &instruction) in program.iter().enumerate() {
-    cur_program.push(instruction);
-
-    if check_program(&program, &cur_program) {
-      return idx as i64 + 1
-    }
-  }
-
-  -999
+  panic!("Failed to solve task 2");
 }
