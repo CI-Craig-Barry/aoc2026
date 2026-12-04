@@ -65,27 +65,48 @@ fn find_shortest_input(program: &Vec<u8>) -> u32
   panic!("Failed to solve {:?}", program);
 }
 
+const INPUT_MAPPER: [u8; 128] = {
+  let mut mapper: [u8; 128] = [0; 128];
+  mapper[b'r' as usize] = 1;
+  mapper[b'o' as usize] = 2;
+  mapper[b'y' as usize] = 3;
+  mapper[b'g' as usize] = 4;
+  mapper[b'b' as usize] = 5;
+  mapper[b'v' as usize] = 6;
+  mapper[b'?' as usize] = 0;
+  mapper
+};
+pub fn parse_input(
+  input: &[u8],
+  concat_new_lines: bool,
+) -> Vec<u8>
+{
+
+
+  let mut program: Vec<u8> = Vec::with_capacity(input.len());
+  for &byte in input {
+    if(byte != b'\n')
+    {
+      program.push(INPUT_MAPPER[byte as usize]);
+    }
+  }
+
+  program
+}
+
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
   let mut count = 0;
 
-  let mut program = vec![];
-
-  for &b in input {
-    match b {
-      b'r' => program.push(1),
-      b'o' => program.push(2),
-      b'y' => program.push(3),
-      b'g' => program.push(4),
-      b'b' => program.push(5),
-      b'v' => program.push(6),
-      b'?' => program.push(0),
-      b'\n' => {
-        count += find_shortest_input(&program);
-        program = vec![];
-      }
-      _ => panic!("Bad input {}", b),
-    };
+  let mut program: Vec<u8> = Vec::with_capacity(30);
+  for &byte in input {
+    if(byte != b'\n') {
+      program.push(INPUT_MAPPER[byte as usize]);
+    }
+    else {
+      count += find_shortest_input(&program);
+      program.clear()
+    }
   }
 
   count as i64
@@ -93,20 +114,11 @@ pub fn task1(input: &[u8]) -> i64 {
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
-  let mut program = vec![];
-
-  for &b in input {
-    match b {
-      b'r' => program.push(1),
-      b'o' => program.push(2),
-      b'y' => program.push(3),
-      b'g' => program.push(4),
-      b'b' => program.push(5),
-      b'v' => program.push(6),
-      b'?' => program.push(0),
-      b'\n' => {}
-      _ => panic!("Bad input {}", b),
-    };
+  let mut program: Vec<u8> = Vec::with_capacity(input.len());
+  for &byte in input {
+    if(byte != b'\n') {
+      program.push(INPUT_MAPPER[byte as usize]);
+    }
   }
 
   let mut cur_program = vec![];
