@@ -58,11 +58,7 @@ fn benchmark(
   crit: &mut Criterion,
   details: &utils::ExecDetails
 ) {
-  let name = format!("day{:02}", details.day);
-  report_memory(&name, "task1", details.task1_function, details.input);
-  report_memory(&name, "task2", details.task2_function, details.input);
-
-  let mut group = crit.benchmark_group(name);
+  let mut group = crit.benchmark_group(format!("day{:02}", details.day));
   group.bench_function("task1", |benchmark| {
     benchmark.iter(|| (details.task1_function)(&details.input))
   });
@@ -95,11 +91,29 @@ fn main() {
   // so set coloring the way its default `--color auto` would.
   let mut crit = Criterion::default()
     .with_output_color(std::io::stdout().is_terminal());
-  for day in days {
-    match DAYS.get(day.wrapping_sub(1)) {
-      Some(get_details) => benchmark(&mut crit, &get_details()),
-      None => eprintln!("No such day: {day} (expected 1-{})", DAYS.len()),
-    }
+  let selected: Vec<_> = days
+    .into_iter()
+    .filter_map(|day| match DAYS.get(day.wrapping_sub(1)) {
+      Some(get_details) => Some(get_details()),
+      None => {
+        eprintln!("No such day: {day} (expected 1-{})", DAYS.len());
+        None
+      }
+    })
+    .collect();
+
+  // Memory pass: measured with the counting allocator on.
+  for details in &selected {
+    let name = format!("day{:02}", details.day);
+    report_memory(&name, "task1", details.task1_function, details.input);
+    report_memory(&name, "task2", details.task2_function, details.input);
+  }
+  println!();
+
+  // Timing pass: counting off so it doesn't skew the numbers.
+  memory::disable();
+  for details in &selected {
+    benchmark(&mut crit, details);
   }
   crit.final_summary();
 }
