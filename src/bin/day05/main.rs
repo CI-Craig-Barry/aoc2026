@@ -20,23 +20,13 @@ fn main() {
   utils::exec(&get_details());
 }
 
-#[derive(Debug)]
-#[derive(PartialEq)]
-#[derive(Clone)]
-enum ButtonType {
-  NUMBER = 0,
-  MULTIPLY = 1,
-  DIVIDE = 2,
-  REPLACE = 3,
-  OCTAL = 4,
-  BACKSPACE = 5,
-}
-#[derive(Debug)]
-#[derive(Clone)]
-struct Button {
-  button_type: ButtonType,
-  number1: Option<u8>,
-  number2: Option<u8>
+enum Button {
+  NUMBER {num: u8},
+  MULTIPLY {num: u8},
+  DIVIDE {num: u8},
+  REPLACE {a: u8, b:u8},
+  OCTAL,
+  BACKSPACE,
 }
 
 fn parse_inputs(input: &[u8]) -> Vec<Button> {
@@ -46,41 +36,43 @@ fn parse_inputs(input: &[u8]) -> Vec<Button> {
   while idx < input_len {
     let byte = &input[idx];
 
-    let mut button = Button {
-      button_type: ButtonType::BACKSPACE,
-      number2: None,
-      number1: None
-    };
+    let mut button: Button;
 
     match byte {
       b'/' => {
-        button.button_type = ButtonType::DIVIDE;
-        button.number1 = Some(input[idx + 1] - b'0');
+        button = Button::DIVIDE {
+          num: input[idx + 1] - b'0'
+        };
         idx += 5
       },
       b'*' => {
-        button.button_type = ButtonType::MULTIPLY;
-        button.number1 = Some(input[idx + 1] - b'0');
+        button = Button::MULTIPLY {
+          num: input[idx + 1] - b'0'
+        };
         idx += 5;
       }
       b'o' => {
-        button.button_type = ButtonType::OCTAL;
+        button = Button::OCTAL;
         idx += 6
       },
       b'b' => {
-        button.button_type = ButtonType::BACKSPACE;
+        button = Button::BACKSPACE;
         idx += 7
       },
       // Hit this point its either digit or replace
       _ => {
-        button.number1 = Some(input[idx] - b'0');
+        let num1 = input[idx] - b'0';
 
         if input[idx + 1] == b']' {
-          button.button_type = ButtonType::NUMBER;
+          button = Button::NUMBER {
+            num: num1
+          };
           idx += 4
         } else {
-          button.button_type = ButtonType::REPLACE;
-          button.number2 = Some(input[idx + 3] - b'0');
+            button = Button::REPLACE {
+            a: num1,
+            b: input[idx + 3] - b'0'
+          };
           idx += 7
         }
       }
@@ -94,19 +86,19 @@ fn parse_inputs(input: &[u8]) -> Vec<Button> {
 
 fn push_button(cur_number: u32, button: &Button) -> u32
 {
-  match button.button_type {
-    ButtonType::NUMBER => {
-      (cur_number * 10) + button.number1.unwrap() as u32
+  match button {
+    Button::NUMBER { num } => {
+      (cur_number * 10) + *num as u32
     }
-    ButtonType::MULTIPLY => {
-      cur_number * button.number1.unwrap() as u32
+    Button::MULTIPLY { num } => {
+      cur_number * *num as u32
     }
-    ButtonType::DIVIDE => {
-      cur_number / button.number1.unwrap() as u32
+    Button::DIVIDE { num } => {
+      cur_number / *num as u32
     }
-    ButtonType::REPLACE => {
-      let num_1 = button.number1.unwrap() as u32;
-      let num_2 = button.number2.unwrap() as u32;
+    Button::REPLACE { a, b } => {
+      let num_1 = *a as u32;
+      let num_2 = *b as u32;
 
       if cur_number != 0 {
         let mut result = 0u32;
@@ -127,7 +119,7 @@ fn push_button(cur_number: u32, button: &Button) -> u32
         if num_1 == 0 { num_2 as u32 } else { 0 }
       }
     }
-    ButtonType::OCTAL => {
+    Button::OCTAL => {
       let mut octal = 0;
       let mut place = 1u32;
       let mut _result = cur_number;
@@ -138,7 +130,7 @@ fn push_button(cur_number: u32, button: &Button) -> u32
       }
       octal
     }
-    ButtonType::BACKSPACE => {
+    Button::BACKSPACE => {
       cur_number / 10
     }
   }
