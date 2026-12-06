@@ -15,6 +15,11 @@ pub fn get_details<'a>() -> utils::ExecDetails<'a> {
   };
 }
 
+#[allow(unused)]
+fn main() {
+  utils::exec(&get_details());
+}
+
 const MAX_WAYPOINTS: usize = 6;
 
 // Compile-time compute array to convert ascii symbols to position indices
@@ -26,71 +31,45 @@ const CHAR_TO_WAYPOINT_IDX: [u8; 256] = {
   position_table[b'g' as usize] = 3;
   position_table[b'b' as usize] = 4;
   position_table[b'v' as usize] = 5;
-  position_table[b'\n' as usize] = 255;
   position_table
 };
 
-// Compile time compute distance matrix from each point to each other point
-const DISTANCE_MATRIX: [[i32; 6]; 6] = {
-  let mut distances = [[0i32; 6]; 6];
+const fn build_wrap_table() -> [[u8; MAX_WAYPOINTS]; MAX_WAYPOINTS]
+{
+  let mut lookup = [[0; MAX_WAYPOINTS]; MAX_WAYPOINTS];
   let mut i = 0;
 
-  // Can't use for-loops in compile time code for some reason, ffi why
   while i < MAX_WAYPOINTS {
     let mut j = 0;
     while j < MAX_WAYPOINTS {
-      distances[i][j] = get_dist(i as i32, j as i32);
+      if i >= j {
+        lookup[i][j] = 1;
+      } else {
+        lookup[i][j] = 0;
+      }
       j += 1
     }
+
     i += 1
   }
-  distances
-};
-
-#[allow(unused)]
-fn main() {
-  utils::exec(&get_details());
+  lookup
 }
 
-#[inline(always)]
-const fn get_dist(
-  from: i32,
-  to: i32,
-) -> i32 {
-  //////////////////////////////////////////////////////
-  // Reasonable implementation
-  //////////////////////////////////////////////////////
-  // i.e. moving 3 -> 5, basic distance
-  // if to > from
-  // {
-  //   return to - from;
-  // }
-  // return MAX_WAYPOINTS as i32 - (from - to);
-
-  //////////////////////////////////////////////////////
-  // Branches are for losers
-  //////////////////////////////////////////////////////
-  const MAX: i32 = MAX_WAYPOINTS as i32;
-  (((to - from - 1) + MAX) % MAX) + 1
-}
+const WRAP_TABLE: [[u8; MAX_WAYPOINTS]; MAX_WAYPOINTS] = build_wrap_table();
 
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
-  let mut cur_position: i32 = 0;
-  let mut total_dist = 0i32;
-
-  for b in input {
-    // Convert character to waypoint index
-    let step = CHAR_TO_WAYPOINT_IDX[*b as usize];
-    // Get pre-calculated distance
-    let dist = DISTANCE_MATRIX[cur_position as usize][step as usize];
-
-    // Calculate total distance
-    total_dist += dist;
-    cur_position = step as i32;
+  let mut wraps = 0u16;
+  let mut prev = 0usize;
+  for &b in input {
+    let cur = CHAR_TO_WAYPOINT_IDX[b as usize] as usize;
+    unsafe {
+      wraps += *WRAP_TABLE.get_unchecked(prev).get_unchecked(cur) as u16;
+    }
+    prev = cur;
   }
 
-  total_dist as i64
+  (wraps * MAX_WAYPOINTS as u16 + prev as u16) as i64
 }
 
 #[allow(unused_variables)]
@@ -105,7 +84,7 @@ pub fn task2(input: &[u8]) -> i64 {
 
   // The next best movement would be the max distance back to our current position,
   // start the search from here
-  let mut waypoint_idx: usize = 0 as usize;
+  let mut waypoint_idx: usize = 0usize;
   let mut dist = MAX_WAYPOINTS as i32;
   let mut total_dist = 0i32;
 
