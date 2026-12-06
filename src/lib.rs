@@ -5,16 +5,21 @@ pub mod utils {
   use colored::Colorize;
 
   /// Defines the execution structure for a day
+  pub struct Sample<'a> {
+    pub data: &'a [u8],
+    pub task1_expected: Option<i64>,
+    pub task2_expected: Option<i64>,
+  }
+
+  pub type TaskFn = fn(input: &[u8]) -> i64;
+
   pub struct ExecDetails<'a> {
     pub day: u8,
-    pub sample: &'a [u8],
-    pub sample2: Option<&'a [u8]>,
+    pub samples: &'a [Sample<'a>],
     pub input: &'a [u8],
-    pub task1_function: fn(input: &[u8]) -> i64,
-    pub task2_function: fn(input: &[u8]) -> i64,
-    pub task1_sample_expected: i64,
+    pub task1_function: TaskFn,
+    pub task2_function: TaskFn,
     pub task1_input_expected: i64,
-    pub task2_sample_expected: i64,
     pub task2_input_expected: i64,
   }
 
@@ -34,24 +39,42 @@ pub mod utils {
   }
 
   /// Execute a given day & assert the results
-  pub fn exec(details: &ExecDetails)
-  {
-    let mut result: i64;
+  pub fn exec(details: &ExecDetails) {
     println!("------ Day: {} ------", details.day);
-    result = (details.task1_function)(&details.sample);
-    assert_result("Task 1 Sample", result, details.task1_sample_expected);
-    result = (details.task1_function)(&details.input);
+
+    let multiple = details.samples.len() > 1;
+    let label = |task: u8, idx: usize| {
+      if multiple {
+        format!("Task {task} Sample {}", idx + 1)
+      } else {
+        format!("Task {task} Sample")
+      }
+    };
+
+    // Task 1: samples first, then the real input.
+    for (i, sample) in details.samples.iter().enumerate() {
+      if let Some(expected) = sample.task1_expected {
+        let mut buf = sample.data.to_vec();
+        let result = (details.task1_function)(&mut buf);
+        assert_result(&label(1, i), result, expected);
+      }
+    }
+    let mut buf = details.input.to_vec();
+    let result = (details.task1_function)(&mut buf);
     assert_result("Task 1 Input", result, details.task1_input_expected);
-    
-    if details.sample2.is_some() {
-      result = (details.task2_function)(&details.sample2.clone().unwrap());
+
+    // Task 2: same pattern.
+    for (i, sample) in details.samples.iter().enumerate() {
+      if let Some(expected) = sample.task2_expected {
+        let mut buf = sample.data.to_vec();
+        let result = (details.task2_function)(&mut buf);
+        assert_result(&label(2, i), result, expected);
+      }
     }
-    else {
-      result = (details.task2_function)(&details.sample);
-    }
-    assert_result("Task 2 Sample", result, details.task2_sample_expected);
-    result = (details.task2_function)(&details.input);
+    let mut buf = details.input.to_vec();
+    let result = (details.task2_function)(&mut buf);
     assert_result("Task 2 Input", result, details.task2_input_expected);
+
     println!();
   }
 }

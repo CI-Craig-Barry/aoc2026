@@ -4,17 +4,18 @@ use aoc2026::utils;
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
   return utils::ExecDetails {
     day: 3,
-    sample: include_bytes!("sample"),
-    sample2: None,
+    samples: &[
+      utils::Sample { data: include_bytes!("sample"), task1_expected: Some(91), task2_expected: Some(196) },
+    ],
     input: include_bytes!("input"),
     task1_function: task1,
     task2_function: task2,
-    task1_sample_expected: 91,
     task1_input_expected: 275,
-    task2_sample_expected: 196,
     task2_input_expected: 906,
   };
 }
+
+#[allow(unused)]
 fn main() {
   utils::exec(&get_details());
 }

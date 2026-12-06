@@ -4,18 +4,18 @@ use aoc2026::utils;
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
   return utils::ExecDetails {
     day: 5,
-    sample: include_bytes!("sample"),
-    sample2: None,
+    samples: &[
+      utils::Sample { data: include_bytes!("sample"), task1_expected: Some(4268), task2_expected: Some(35332647) },
+    ],
     input: include_bytes!("input"),
     task1_function: task1,
     task2_function: task2,
-    task1_sample_expected: 4268,
     task1_input_expected: 29137,
-    task2_sample_expected: 35332647,
     task2_input_expected: 39690633,
   };
 }
 
+#[allow(unused)]
 fn main() {
   utils::exec(&get_details());
 }
@@ -164,7 +164,9 @@ pub fn task1(input: &[u8]) -> i64 {
         // Up to 3 steps, no reason to continue from this point as that's
         // the problem boundary
         if next_discovery < 3 {
-          // Push_back so we search in BFS order
+          // Push_back so we search in BFS order (i.e. we find all 2step discoverys
+          // before we find any 3 step discoverys, so we don't need to do any kind of
+          // sorting)
           unchecked.push_back(new_result);
         }
       }

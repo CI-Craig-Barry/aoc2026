@@ -1,9 +1,8 @@
 extern crate core;
 
-// use std::fmt::Display;
 use std::io::IsTerminal;
 
-use criterion::Criterion;
+use criterion::{Criterion};
 use aoc2026::memory::{self, Counting};
 use aoc2026::utils;
 
@@ -37,8 +36,10 @@ mod day11;
 mod day12;
 
 /// Runs a task once under the counting allocator and prints its heap usage.
-fn report_memory(day: &str, task: &str, f: fn(&[u8]) -> i64, input: &[u8]) {
-  let (_, usage) = memory::track(|| f(input));
+/// The input copy is made *outside* the tracked region so it isn't counted.
+fn report_memory(day: &str, task: &str, f: utils::TaskFn, input: &[u8]) {
+  let mut buf = input.to_vec();
+  let (_, usage) = memory::track(|| f(&mut buf));
   println!(
     "{day}/{task}: peak heap {} ({} allocations)",
     format_bytes(usage.peak_bytes),

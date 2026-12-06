@@ -4,14 +4,13 @@ use aoc2026::utils;
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
   return utils::ExecDetails {
     day: 2,
-    sample: include_bytes!("sample"),
-    sample2: None,
+    samples: &[
+      utils::Sample { data: include_bytes!("sample"), task1_expected: Some(16), task2_expected: Some(32) },
+    ],
     input: include_bytes!("input"),
     task1_function: task1,
     task2_function: task2,
-    task1_sample_expected: 16,
     task1_input_expected: 3225,
-    task2_sample_expected: 32,
     task2_input_expected: 5455,
   };
 }
@@ -48,6 +47,7 @@ const DISTANCE_MATRIX: [[i32; 6]; 6] = {
   distances
 };
 
+#[allow(unused)]
 fn main() {
   utils::exec(&get_details());
 }
@@ -79,9 +79,9 @@ pub fn task1(input: &[u8]) -> i64 {
   let mut cur_position: i32 = 0;
   let mut total_dist = 0i32;
 
-  for &b in input {
+  for b in input {
     // Convert character to waypoint index
-    let step = CHAR_TO_WAYPOINT_IDX[b as usize];
+    let step = CHAR_TO_WAYPOINT_IDX[*b as usize];
     // Get pre-calculated distance
     let dist = DISTANCE_MATRIX[cur_position as usize][step as usize];
 
@@ -99,8 +99,8 @@ pub fn task2(input: &[u8]) -> i64 {
   let num_steps = input.len();
 
   // Calculate number of times we can visit each waypoint by its index
-  for &b in input {
-    visits_remaining[CHAR_TO_WAYPOINT_IDX[b as usize] as usize] += 1;
+  for b in input {
+    visits_remaining[CHAR_TO_WAYPOINT_IDX[*b as usize] as usize] += 1;
   }
 
   // The next best movement would be the max distance back to our current position,
