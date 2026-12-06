@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use aoc2026::utils;
 
 pub fn get_details<'a>() -> utils::ExecDetails<'a> {
@@ -43,21 +43,26 @@ fn parse_inputs(input: &[u8]) -> Vec<Button> {
         button = Button::DIVIDE {
           num: input[idx + 1] - b'0'
         };
-        idx += 5
+        // Put fast instructions at start of loop
+        buttons.insert(0, button);
+        idx += 5;
       },
       b'*' => {
         button = Button::MULTIPLY {
           num: input[idx + 1] - b'0'
         };
+        buttons.insert(0, button);
         idx += 5;
       }
       b'o' => {
         button = Button::OCTAL;
-        idx += 6
+        idx += 6;
+        buttons.push(button);
       },
       b'b' => {
         button = Button::BACKSPACE;
-        idx += 7
+        buttons.insert(0, button);
+        idx += 7;
       },
       // Hit this point its either digit or replace
       _ => {
@@ -67,18 +72,18 @@ fn parse_inputs(input: &[u8]) -> Vec<Button> {
           button = Button::NUMBER {
             num: num1
           };
-          idx += 4
+          buttons.insert(0, button);
+          idx += 4;
         } else {
             button = Button::REPLACE {
             a: num1,
             b: input[idx + 3] - b'0'
           };
-          idx += 7
+          buttons.push(button);
+          idx += 7;
         }
       }
     }
-
-    buttons.push(button);
   }
 
   buttons
@@ -99,25 +104,22 @@ fn push_button(cur_number: u32, button: &Button) -> u32
     Button::REPLACE { a, b } => {
       let num_1 = *a as u32;
       let num_2 = *b as u32;
+      let mut result = 0u32;
+      let mut multiplier = 1u32;
+      let mut input = cur_number;
 
-      if cur_number != 0 {
-        let mut result = 0u32;
-        let mut multiplier = 1u32;
-        let mut input = cur_number;
+      loop {
+        let digit = input % 10;
+        let replacement = if digit == num_1 { num_2 } else { digit };
+        result += replacement * multiplier;
 
-        while input > 0 {
-          let digit = input % 10;
-          let replacement = if digit == num_1 {num_2} else {digit};
-
-          result += replacement * multiplier;
-          multiplier = multiplier * 10;
-          input /= 10
+        input /= 10;
+        if input == 0 {
+          break;
         }
-        result
+        multiplier *= 10;
       }
-      else {
-        if num_1 == 0 { num_2 as u32 } else { 0 }
-      }
+      result
     }
     Button::OCTAL => {
       let mut octal = 0;
@@ -149,7 +151,6 @@ pub fn task1(input: &[u8]) -> i64 {
   discovered[0] = 0;
 
   while let Some(next) = unchecked.pop_front() {
-    // The amount of
     let next_discovery = discovered[next as usize] + 1;
 
     for button in &buttons {
@@ -160,7 +161,8 @@ pub fn task1(input: &[u8]) -> i64 {
         discovered[new_result as usize] = next_discovery;
         result += new_result as i64;
 
-        // Up to 3 steps, no reason to continue from this point
+        // Up to 3 steps, no reason to continue from this point as that's
+        // the problem boundary
         if next_discovery < 3 {
           // Push_back so we search in BFS order
           unchecked.push_back(new_result);
@@ -183,9 +185,7 @@ pub fn task2(input: &[u8]) -> i64 {
   let mut unchecked = VecDeque::with_capacity(4_096);
   unchecked.push_front(0);
 
-  while !unchecked.is_empty() {
-    let next = unchecked.pop_front().unwrap();
-
+  while let Some(next) = unchecked.pop_front() {
     for button in &buttons {
       let new_result = push_button(next, button);
 
