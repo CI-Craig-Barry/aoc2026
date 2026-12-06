@@ -2,9 +2,12 @@ extern crate core;
 
 use std::io::IsTerminal;
 
-use criterion::{Criterion};
+use std::hint::black_box;
+
+use criterion::{BatchSize, BenchmarkGroup, Criterion};
+use criterion::measurement::WallTime;
 use aoc2026::memory::{self, Counting};
-use aoc2026::utils;
+use aoc2026::utils::{self, Task};
 
 #[global_allocator]
 static ALLOC: Counting = Counting;
@@ -37,9 +40,14 @@ mod day12;
 
 /// Runs a task once under the counting allocator and prints its heap usage.
 /// The input copy is made *outside* the tracked region so it isn't counted.
-fn report_memory(day: &str, task: &str, f: utils::TaskFn, input: &[u8]) {
-  let mut buf = input.to_vec();
-  let (_, usage) = memory::track(|| f(&mut buf));
+fn report_memory(day: &str, task: &str, f: Task, input: &[u8]) {
+  let (_, usage) = match f {
+    Task::Ref(f) => memory::track(|| f(input)),
+    Task::Mut(f) => {
+      let mut buf = input.to_vec();
+      memory::track(|| f(&mut buf))
+    }
+  };
   println!(
     "{day}/{task}: peak heap {} ({} allocations)",
     format_bytes(usage.peak_bytes),
@@ -60,12 +68,25 @@ fn benchmark(
   details: &utils::ExecDetails
 ) {
   let mut group = crit.benchmark_group(format!("day{:02}", details.day));
-  group.bench_function("task1", |benchmark| {
-    benchmark.iter(|| (details.task1_function)(&details.input))
-  });
-  group.bench_function("task2", |benchmark| {
-    benchmark.iter(|| (details.task2_function)(&details.input))
-  });
+  bench_task(&mut group, "task1", details.task1_function, details.input);
+  bench_task(&mut group, "task2", details.task2_function, details.input);
+}
+
+/// The match on the task kind happens once, outside the timed loop, so each
+/// iteration is a plain function-pointer call. Mutating tasks get a fresh copy
+/// per iteration, built (and dropped) outside the timed region.
+fn bench_task(
+  group: &mut BenchmarkGroup<'_, WallTime>,
+  name: &str,
+  task: Task,
+  input: &[u8],
+) {
+  match task {
+    Task::Ref(f) => group.bench_function(name, |b| b.iter(|| f(black_box(input)))),
+    Task::Mut(f) => group.bench_function(name, |b| {
+      b.iter_batched_ref(|| input.to_vec(), |buf| f(black_box(buf)), BatchSize::SmallInput)
+    }),
+  };
 }
 
 /// Every day the benchmark knows about, in order.

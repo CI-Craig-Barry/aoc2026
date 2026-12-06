@@ -4,16 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-criterion = { version = "0.8.1", features = ["html_reports"] }
 colored = "3.0.0"
+
+[dev-dependencies]
+criterion = { version = "0.8.1", features = ["html_reports"] }
 
 [[bench]]
 name = "benchmark"
 harness = false
-
-[build]
-# Optimize for buiild platform
-rustflags = ["-C", "target-cpu=native"]
 
 [profile.release]
 # Optimize linking to std libraries
@@ -21,5 +19,4 @@ lto = "fat"
 opt-level = 3
 overflow-checks = false
 codegen-units = 1
-panic = "abort"
 strip = true

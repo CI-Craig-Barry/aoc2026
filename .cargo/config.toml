@@ -1,0 +1,3 @@
+[build]
+# Optimize for build platform
+rustflags = ["-C", "target-cpu=native"]

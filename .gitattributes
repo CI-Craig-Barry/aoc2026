@@ -1,0 +1,3 @@
+# Don't convert line endings in these files, keep as \n only
+src/bin/*/input -text
+src/bin/*/sample* -text

@@ -11,14 +11,31 @@ pub mod utils {
     pub task2_expected: Option<i64>,
   }
 
-  pub type TaskFn = fn(input: &[u8]) -> i64;
+  /// A task function, tagged with whether it needs to mutate its input.
+  #[derive(Clone, Copy)]
+  pub enum Task {
+    /// Read-only: receives the original bytes, nothing is copied.
+    Ref(fn(&[u8]) -> i64),
+    /// In-place: receives its own fresh copy of the input on every run.
+    Mut(fn(&mut [u8]) -> i64),
+  }
+
+  impl Task {
+    /// Run the task once on `input`, copying only if the task mutates.
+    pub fn run(self, input: &[u8]) -> i64 {
+      match self {
+        Task::Ref(f) => f(input),
+        Task::Mut(f) => f(&mut input.to_vec()),
+      }
+    }
+  }
 
   pub struct ExecDetails<'a> {
     pub day: u8,
     pub samples: &'a [Sample<'a>],
     pub input: &'a [u8],
-    pub task1_function: TaskFn,
-    pub task2_function: TaskFn,
+    pub task1_function: Task,
+    pub task2_function: Task,
     pub task1_input_expected: i64,
     pub task2_input_expected: i64,
   }
@@ -54,25 +71,21 @@ pub mod utils {
     // Task 1: samples first, then the real input.
     for (i, sample) in details.samples.iter().enumerate() {
       if let Some(expected) = sample.task1_expected {
-        let mut buf = sample.data.to_vec();
-        let result = (details.task1_function)(&mut buf);
+        let result = details.task1_function.run(sample.data);
         assert_result(&label(1, i), result, expected);
       }
     }
-    let mut buf = details.input.to_vec();
-    let result = (details.task1_function)(&mut buf);
+    let result = details.task1_function.run(details.input);
     assert_result("Task 1 Input", result, details.task1_input_expected);
 
     // Task 2: same pattern.
     for (i, sample) in details.samples.iter().enumerate() {
       if let Some(expected) = sample.task2_expected {
-        let mut buf = sample.data.to_vec();
-        let result = (details.task2_function)(&mut buf);
+        let result = details.task2_function.run(sample.data);
         assert_result(&label(2, i), result, expected);
       }
     }
-    let mut buf = details.input.to_vec();
-    let result = (details.task2_function)(&mut buf);
+    let result = details.task2_function.run(details.input);
     assert_result("Task 2 Input", result, details.task2_input_expected);
 
     println!();

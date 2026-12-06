@@ -8,8 +8,8 @@ pub fn get_details<'a>() -> utils::ExecDetails<'a> {
             utils::Sample { data: include_bytes!("sample"), task1_expected: Some(186276), task2_expected: Some(193050) },
         ],
         input: include_bytes!("input"),
-        task1_function: task1,
-        task2_function: task2,
+        task1_function: utils::Task::Ref(task1),
+        task2_function: utils::Task::Ref(task2),
         task1_input_expected: 100387260,
         task2_input_expected: 259561484,
     };
