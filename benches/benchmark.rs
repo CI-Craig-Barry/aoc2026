@@ -1,5 +1,6 @@
 extern crate core;
 
+use std::fmt::Display;
 use std::io::IsTerminal;
 
 use std::hint::black_box;
@@ -40,7 +41,7 @@ mod day12;
 
 /// Runs a task once under the counting allocator and prints its heap usage.
 /// The input copy is made *outside* the tracked region so it isn't counted.
-fn report_memory(day: &str, task: &str, f: Task, input: &[u8]) {
+fn report_memory<T: Display + PartialEq>(day: &str, task: &str, f: Task<T>, input: &[u8]) {
   let (_, usage) = match f {
     Task::Ref(f) => memory::track(|| f(input)),
     Task::Mut(f) => {
@@ -63,22 +64,34 @@ fn format_bytes(bytes: usize) -> String {
   }
 }
 
-fn benchmark(
-  crit: &mut Criterion,
-  details: &utils::ExecDetails
-) {
-  let mut group = crit.benchmark_group(format!("day{:02}", details.day));
-  bench_task(&mut group, "task1", details.task1_function, details.input);
-  bench_task(&mut group, "task2", details.task2_function, details.input);
+/// Type-erased view of a day, so days with different result types can share
+/// one list.
+trait Day {
+  fn report_memory(&self);
+  fn benchmark(&self, crit: &mut Criterion);
+}
+
+impl<T1: Display + PartialEq, T2: Display + PartialEq> Day for utils::ExecDetails<'static, T1, T2> {
+  fn report_memory(&self) {
+    let name = format!("day{:02}", self.day);
+    report_memory(&name, "task1", self.task1_function, self.input);
+    report_memory(&name, "task2", self.task2_function, self.input);
+  }
+
+  fn benchmark(&self, crit: &mut Criterion) {
+    let mut group = crit.benchmark_group(format!("day{:02}", self.day));
+    bench_task(&mut group, "task1", self.task1_function, self.input);
+    bench_task(&mut group, "task2", self.task2_function, self.input);
+  }
 }
 
 /// The match on the task kind happens once, outside the timed loop, so each
 /// iteration is a plain function-pointer call. Mutating tasks get a fresh copy
 /// per iteration, built (and dropped) outside the timed region.
-fn bench_task(
+fn bench_task<T: Display + PartialEq>(
   group: &mut BenchmarkGroup<'_, WallTime>,
   name: &str,
-  task: Task,
+  task: Task<T>,
   input: &[u8],
 ) {
   match task {
@@ -90,10 +103,13 @@ fn bench_task(
 }
 
 /// Every day the benchmark knows about, in order.
-const DAYS: [fn() -> utils::ExecDetails<'static>; 12] = [
-  day01::get_details, day02::get_details, day03::get_details, day04::get_details,
-  day05::get_details, day06::get_details, day07::get_details, day08::get_details,
-  day09::get_details, day10::get_details, day11::get_details, day12::get_details,
+const DAYS: [fn() -> Box<dyn Day>; 12] = [
+  || Box::new(day01::get_details()), || Box::new(day02::get_details()),
+  || Box::new(day03::get_details()), || Box::new(day04::get_details()),
+  || Box::new(day05::get_details()), || Box::new(day06::get_details()),
+  || Box::new(day07::get_details()), || Box::new(day08::get_details()),
+  || Box::new(day09::get_details()), || Box::new(day10::get_details()),
+  || Box::new(day11::get_details()), || Box::new(day12::get_details()),
 ];
 
 /// Usage: `cargo bench --bench benchmark -- [DAY...]`, e.g. `-- 3 7`.
@@ -126,16 +142,14 @@ fn main() {
 
   // Memory pass: measured with the counting allocator on.
   for details in &selected {
-    let name = format!("day{:02}", details.day);
-    report_memory(&name, "task1", details.task1_function, details.input);
-    report_memory(&name, "task2", details.task2_function, details.input);
+    details.report_memory();
   }
   println!();
 
   // Timing pass: counting off so it doesn't skew the numbers.
   memory::disable();
   for details in &selected {
-    benchmark(&mut crit, details);
+    details.benchmark(&mut crit);
   }
   crit.final_summary();
 }

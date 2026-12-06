@@ -5,24 +5,30 @@ pub mod utils {
   use colored::Colorize;
 
   /// Defines the execution structure for a day
-  pub struct Sample<'a> {
+  pub struct Sample<'a, T1: std::fmt::Display + std::cmp::PartialEq, T2: std::fmt::Display + std::cmp::PartialEq> {
     pub data: &'a [u8],
-    pub task1_expected: Option<i64>,
-    pub task2_expected: Option<i64>,
+    pub task1_expected: Option<T1>,
+    pub task2_expected: Option<T2>,
   }
 
   /// A task function, tagged with whether it needs to mutate its input.
-  #[derive(Clone, Copy)]
-  pub enum Task {
+  pub enum Task<T: std::cmp::PartialEq + std::fmt::Display> {
     /// Read-only: receives the original bytes, nothing is copied.
-    Ref(fn(&[u8]) -> i64),
+    Ref(fn(&[u8]) -> T),
     /// In-place: receives its own fresh copy of the input on every run.
-    Mut(fn(&mut [u8]) -> i64),
+    Mut(fn(&mut [u8]) -> T),
   }
 
-  impl Task {
+  // Manual impls: `derive` would wrongly require `T: Copy`, but the
+  // variants only hold fn pointers, which are always `Copy`.
+  impl<T: std::fmt::Display + std::cmp::PartialEq> Clone for Task<T> {
+    fn clone(&self) -> Self { *self }
+  }
+  impl<T: std::fmt::Display + std::cmp::PartialEq> Copy for Task<T> {}
+
+  impl<T: std::fmt::Display + std::cmp::PartialEq> Task<T> {
     /// Run the task once on `input`, copying only if the task mutates.
-    pub fn run(self, input: &[u8]) -> i64 {
+    pub fn run(&self, input: &[u8]) -> T {
       match self {
         Task::Ref(f) => f(input),
         Task::Mut(f) => f(&mut input.to_vec()),
@@ -30,21 +36,21 @@ pub mod utils {
     }
   }
 
-  pub struct ExecDetails<'a> {
+  pub struct ExecDetails<'a, T1: std::fmt::Display + std::cmp::PartialEq, T2: std::fmt::Display + std::cmp::PartialEq> {
     pub day: u8,
-    pub samples: &'a [Sample<'a>],
+    pub samples: &'a [Sample<'a, T1, T2>],
     pub input: &'a [u8],
-    pub task1_function: Task,
-    pub task2_function: Task,
-    pub task1_input_expected: i64,
-    pub task2_input_expected: i64,
+    pub task1_function: Task<T1>,
+    pub task2_function: Task<T2>,
+    pub task1_input_expected: T1,
+    pub task2_input_expected: T2,
   }
 
   /// Assert the results of a test run match the execution details expected values
-  fn assert_result(
+  fn assert_result<T: std::cmp::PartialEq + std::fmt::Display>(
     task: &str,
-    result: i64,
-    expected: i64
+    result: &T,
+    expected: &T
   )
   {
     if result == expected {
@@ -56,7 +62,9 @@ pub mod utils {
   }
 
   /// Execute a given day & assert the results
-  pub fn exec(details: &ExecDetails) {
+  pub fn exec<T1: std::fmt::Display + std::cmp::PartialEq,
+    T2: std::fmt::Display + std::cmp::PartialEq>
+    (details: &ExecDetails<T1, T2>) {
     println!("------ Day: {} ------", details.day);
 
     let multiple = details.samples.len() > 1;
@@ -70,23 +78,23 @@ pub mod utils {
 
     // Task 1: samples first, then the real input.
     for (i, sample) in details.samples.iter().enumerate() {
-      if let Some(expected) = sample.task1_expected {
+      if let Some(expected) = &sample.task1_expected {
         let result = details.task1_function.run(sample.data);
-        assert_result(&label(1, i), result, expected);
+        assert_result(&label(1, i), &result, expected);
       }
     }
     let result = details.task1_function.run(details.input);
-    assert_result("Task 1 Input", result, details.task1_input_expected);
+    assert_result("Task 1 Input", &result, &details.task1_input_expected);
 
     // Task 2: same pattern.
     for (i, sample) in details.samples.iter().enumerate() {
-      if let Some(expected) = sample.task2_expected {
+      if let Some(expected) = &sample.task2_expected {
         let result = details.task2_function.run(sample.data);
-        assert_result(&label(2, i), result, expected);
+        assert_result(&label(2, i), &result, expected);
       }
     }
     let result = details.task2_function.run(details.input);
-    assert_result("Task 2 Input", result, details.task2_input_expected);
+    assert_result("Task 2 Input", &result, &details.task2_input_expected);
 
     println!();
   }
@@ -151,6 +159,27 @@ pub mod sample_utils {
           let digit = b - b'0';
           result *= 10;
           result += digit as u8;
+          self.pos += 1;
+        }
+        else {
+          break;
+        }
+      }
+
+      result
+    }
+
+    pub fn next_u16(&mut self) -> u16 {
+      let mut result = 0u16;
+
+      while self.pos < self.len {
+        let b = self.bytes[self.pos];
+
+        if b.is_ascii_digit() {
+          // Convert ascii char to actual digit
+          let digit = b - b'0';
+          result *= 10;
+          result += digit as u16;
           self.pos += 1;
         }
         else {

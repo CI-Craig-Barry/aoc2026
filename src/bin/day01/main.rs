@@ -1,7 +1,7 @@
 use aoc2026::sample_utils::StringConsumer;
 use aoc2026::utils;
 
-pub fn get_details<'a>() -> utils::ExecDetails<'a> {
+pub fn get_details<'a>() -> utils::ExecDetails<'a, i64, i64> {
     return utils::ExecDetails {
         day: 1,
         samples: &[
