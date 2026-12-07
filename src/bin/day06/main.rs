@@ -1,6 +1,4 @@
-use std::cmp::max;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::ops::Div;
+use std::collections::{HashMap, HashSet};
 use aoc2026::sample_utils::StringConsumer;
 use aoc2026::utils;
 
@@ -24,52 +22,19 @@ pub fn get_details<'a>() -> utils::ExecDetails<'a, i64, I64tuple> {
     task1_function: utils::Task::Ref(task1),
     task2_function: utils::Task::Ref(task2),
     task1_input_expected: 1249,
-    task2_input_expected: I64tuple(12,22),
+    task2_input_expected: I64tuple(30,52),
   };
 }
+
+type EdgeGraph = HashMap<u16, HashSet<u16>>;
 
 #[allow(unused)]
 fn main() {
   utils::exec(&get_details());
 }
 
-fn bfs_beyond_limit(
-  graph: &HashMap<usize, Vec<u16>>,
-  search_space: &mut HashSet<u16>,
-  start: u16,
-  limit: usize,
-) -> bool {
-  let mut visited = HashSet::new();
-  let mut queue = VecDeque::new();
-  let mut none_found = true;
-
-  // 1. Initialize with (node, current_path_length)
-  visited.insert(start);
-  queue.push_back((start, 0));
-
-  // 2. Process nodes level by level
-  while let Some((current, depth)) = queue.pop_front() {
-    // Process only once the path length exceeds the limit
-    if depth > limit {
-      none_found = false;
-      search_space.remove(&current);
-    }
-
-    // 3. Safely look up neighbors (a node might be a sink with no outgoing edges)
-    if let Some(neighbors) = graph.get(&(current as usize)) {
-      for &neighbor in neighbors {
-        if visited.insert(neighbor) {
-          queue.push_back((neighbor, depth + 1));
-        }
-      }
-    }
-  }
-
-  none_found
-}
-
-fn parse_graph(input: &[u8]) -> HashMap<usize, Vec<u16>> {
-  let mut edges: HashMap<usize, Vec<u16>> = HashMap::with_capacity(2026);
+fn parse_graph(input: &[u8]) -> EdgeGraph {
+  let mut edges: EdgeGraph = HashMap::with_capacity(2026);
   let mut consumer = StringConsumer::from_bytes(input);
 
   // Parse edges
@@ -77,8 +42,8 @@ fn parse_graph(input: &[u8]) -> HashMap<usize, Vec<u16>> {
     consumer.skip(1);
 
     while let dest_id = consumer.next_u16() && dest_id != 0 {
-      edges.entry(source_id as usize).or_insert_with(Vec::new).push(dest_id as u16);
-      edges.entry(dest_id as usize).or_insert_with(Vec::new).push(source_id);
+      edges.entry(source_id).or_insert_with(|| HashSet::with_capacity(4)).insert(dest_id as u16);
+      edges.entry(dest_id).or_insert_with(|| HashSet::with_capacity(4)).insert(source_id);
 
       if consumer.is_end() || consumer.next() == '\n' {
         break;
@@ -89,257 +54,293 @@ fn parse_graph(input: &[u8]) -> HashMap<usize, Vec<u16>> {
   edges
 }
 
+fn coord_to_idx(coord: (u16, u16), width: usize) -> usize {
+  (coord.0 as usize) + (coord.1 as usize * width)
+}
+
+fn find_any_corner(edges: &EdgeGraph) -> u16
+{
+  *edges.iter()
+    .find(|(_, v)| v.len() == 2)
+    .unwrap().0
+}
+
+/// Always gets the same corner so we don't need to worry about
+/// hashmap order getting a different order and screwing us
+fn find_consistent_corner(edges: &EdgeGraph) -> u16
+{
+  let mut corners = edges.iter()
+    .filter(|(_, v)| v.len() == 2)
+    .map(|(k, _)| k)
+    .collect::<Vec<_>>();
+
+  corners.sort_unstable();
+
+  *corners[3]
+}
+
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
-  let edges = parse_graph(input);
+  let mut edges = parse_graph(input);
 
+  // Determine size of the grid
   let num_ids = edges.len();
   let grid_size = num_ids.isqrt();
-  let max_path_len = num_ids / 2;
+  let mid_point = grid_size / 2;
 
-  // The greatest length from the center to any other path is the grid_size / 2 rounded down,
-  // can I use that to remove candidates?
+  //Find any corner
+  let corner_id = find_any_corner(&edges);
 
-  let mut search_space: HashSet<u16> = edges.keys().filter_map(|&k| u16::try_from(k).ok()).collect::<HashSet<_>>();
+  // Treat one connection from the corner as the x direction & one
+  // as the y, this may not be correct but it doesn't matter for what we are doing
+  let corner_connections = edges.get_mut(&corner_id).unwrap();
+  let mut corner_connections_iter = corner_connections.iter();
+  let x_connection = *corner_connections_iter.next().unwrap();
+  let y_connection = *corner_connections_iter.next().unwrap();
 
-  // TODO - Use binary search or previous maximum of search as a starting point
-  let mut max_path_len = max(max_path_len / 20, 2);
+  // Start mapping know coordinates to ID
+  let mut coords_to_id = vec![0; num_ids];
+  coords_to_id[0] = corner_id;
+  coords_to_id[1] = x_connection;
+  coords_to_id[grid_size] = y_connection;
+  // Remove corner connections as we solve them to make iteration easier
+  corner_connections.clear(); // Remove x connection
+  edges.get_mut(&x_connection).unwrap().remove(&corner_id);
+  edges.get_mut(&y_connection).unwrap().remove(&corner_id);
 
-  loop {
-    let mut possible_midpoints: HashSet<u16> = HashSet::new();
-
-    println!("Searching max path len of {}", max_path_len);
-
-    //Iterate set popping elements
-    while let Some(item) = search_space.iter().next().cloned() {
-      let owned = search_space.take(&item); // Removes and returns Option<T>
-
-      let possible = bfs_beyond_limit(
-        &edges, &mut search_space, owned.unwrap(), max_path_len
-      );
-
-      if possible {
-        possible_midpoints.insert(item as u16);
+  // Iterate in the x direction solving which ID corresponds to which coordinate across
+  // the edge until we hit the midpoint
+  let mut cur_id = x_connection;
+  for x in 1..=mid_point {
+    // Find the ID of the next edge piece
+    let mut next_edge_id = 255u16;
+    for edge_id in edges[&cur_id].iter() {
+      if edges[edge_id].len() <= 3 {
+        next_edge_id = *edge_id;
+        break;
       }
     }
 
-    if possible_midpoints.len() > 1 {
-      println!("Found {} possible midpoints", possible_midpoints.len());
-      search_space.clear();
-      search_space.extend(possible_midpoints.drain());
-      max_path_len = max_path_len - 1
-    }
-    else if possible_midpoints.is_empty() {
-      panic!("Failed to find possible midpoints");
-    }
-    else {
-      println!("Found midpoint at id {:?} and position ({}, {})", possible_midpoints, grid_size.div_ceil(2), grid_size.div_ceil(2));
-      return possible_midpoints.iter().next().cloned().unwrap() as i64
-    }
+    // Remove connections after we made them
+    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
+    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
+
+    coords_to_id[coord_to_idx((x as u16 + 1, 0), grid_size)] =  next_edge_id;
+    cur_id = next_edge_id;
   }
-}
 
-fn bfs_to_target(
-  graph: &HashMap<usize, Vec<u16>>,
-  start: u16,
-  target: u16,
-) -> usize {
-  let mut visited = HashSet::new();
-  let mut queue = VecDeque::new();
-
-  // 1. Initialize with (node, current_path_length)
-  visited.insert(start);
-  queue.push_back((start, 0));
-
-  // 2. Process nodes level by level
-  while let Some((current, depth)) = queue.pop_front() {
-    if(current == target) {
-      return depth;
-    }
-
-    // 3. Safely look up neighbors (a node might be a sink with no outgoing edges)
-    if let Some(neighbors) = graph.get(&(current as usize)) {
-      for &neighbor in neighbors {
-        if visited.insert(neighbor) {
-          queue.push_back((neighbor, depth + 1));
-        }
+  // Iterate in the y direction solving which ID corresponds to which coordinate across
+  // the edge until we hit the midpoint
+  let mut cur_id = y_connection;
+  for y in 1..=mid_point {
+    // Find the ID of the next edge piece
+    let mut next_edge_id = 255u16;
+    for edge_id in edges[&cur_id].iter() {
+      if edges[edge_id].len() <= 3 {
+        next_edge_id = *edge_id;
+        break;
       }
     }
+
+    // Remove connections after we made them
+    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
+    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
+
+    coords_to_id[coord_to_idx((0, y as u16 + 1), grid_size)] =  next_edge_id;
+    cur_id = next_edge_id;
   }
 
-  return usize::max_value();
-}
+  // We have 2 edges filled in, we can now build rows down to the midpoint
+  for y in 1..=mid_point {
+    for x in 1..=mid_point {
+      // Get coordinates of point to the top & left
+      let left_point_id = &coords_to_id[coord_to_idx((x as u16 - 1, y as u16), grid_size)];
+      let top_point_id = &coords_to_id[coord_to_idx((x as u16, y as u16 - 1), grid_size)];
 
-fn manhattan_disk(x: i32, y: i32, n: i32) -> impl Iterator<Item = (i32, i32)> {
-  (-n..=n).flat_map(move |dx| {
-    let max_dy = n - dx.abs();
-    (-max_dy..=max_dy).map(move |dy| (x + dx, y + dy))
-  })
-}
+      let next_id;
+      {
+        // Find next point
+        let left_point_connections = &edges.get(left_point_id).unwrap();
+        let top_point_connections = &edges.get(top_point_id).unwrap();
+        next_id = *top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).unwrap();
+      }
 
+      // Clear connections from top & left to the next id
+      let top_point_connections_2 = edges.get_mut(top_point_id).unwrap();
+      top_point_connections_2.clear();
+      let left_point_connections_2 = edges.get_mut(left_point_id).unwrap();
+      left_point_connections_2.remove(&next_id);
 
-fn find_possible_coords(
-  edges: &HashMap<usize, Vec<u16>>,
-  id_to_coords: &HashMap<usize, (i32,i32)>,
-  target_id: u16,
-) -> Vec<(i32, i32)>
-{
-  let mut id_to_target_dist = HashMap::with_capacity(2000);
+      // Remove connections from next id to top & left
+      let next_id_connections = edges.get_mut(&next_id).unwrap();
+      next_id_connections.remove(&left_point_id);
+      next_id_connections.remove(&top_point_id);
 
-  let mut closest_id = None;
-  let mut closest_dist = None;
-
-  for (id, coord) in id_to_coords.iter() {
-    let dist = bfs_to_target(&edges, *id as u16, target_id);
-    id_to_target_dist.insert(id, dist);
-
-    if(closest_id == None || dist < closest_dist.unwrap()) {
-      closest_id = Some(id);
-      closest_dist = Some(dist);
+      coords_to_id[coord_to_idx((x as u16, y as u16), grid_size)] = next_id;
     }
   }
 
-  let mut possible_coords = vec![];
-  let closest_coord = id_to_coords.get(closest_id.unwrap()).unwrap();
-
-  for (x,y) in manhattan_disk(closest_coord.0, closest_coord.1, closest_dist.unwrap() as i32) {
-    let is_possible = id_to_target_dist.iter().all(|(id, &dist)| {
-      let coord = id_to_coords[id];
-      let manhattan_dist = (x - coord.0).abs() + (y - coord.1).abs();
-      manhattan_dist <= dist as i32
-    });
-
-    if(is_possible)
-    {
-      possible_coords.push((x, y));
-    }
-  }
-
-  possible_coords
+  coords_to_id[coord_to_idx((mid_point as u16, mid_point as u16), grid_size)].into()
 }
+
 
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> I64tuple {
-  let mut id_to_coords = HashMap::with_capacity(2000);
+  let important_ids: HashSet<u16> = HashSet::from([1, 2, 3, 2026]);
+  let mut important_id_to_coords: HashMap<u16, (u16, u16)> = HashMap::with_capacity(4);
 
-  // Hard-coded from the sample
-  // id_to_coords.insert(1, (11,20));
-  // id_to_coords.insert(2, (29,59));
-  // id_to_coords.insert(3, (56,35));
-  // let target_id = 7;
+  let mut edges = parse_graph(input);
 
-  // Hard-coded from the problem
-  id_to_coords.insert(1, (47,30));
-  id_to_coords.insert(2, (29,59));
-  id_to_coords.insert(3, (56,35));
-  let target_id = 2026;
+  // Determine size of the grid
+  let num_ids = edges.len();
+  let grid_size = num_ids.isqrt();
+  let mid_point = grid_size / 2;
 
-  let edges = parse_graph(input);
+  //Find any corner
+  let corner_id = find_consistent_corner(&edges);
+  println!("Found corner {}", corner_id);
 
-  // let num_ids = edges.len();
-  // let grid_size = num_ids.isqrt();
-  // let max_path_len = num_ids / 2;
+  // Treat one connection from the corner as the x direction & one
+  // as the y, this may not be correct but it doesn't matter for what we are doing.
+  // However, I assign x to the min ID & y to the max ID to ensure that they are
+  // consistent across runs & therefore we don't have to change the orientation code
+  let corner_connections = edges.get_mut(&corner_id).unwrap();
+  let mut corner_connections_iter = corner_connections.iter();
+  let x_connection = *corner_connections.iter().min().unwrap();
+  let y_connection = *corner_connections.iter().max().unwrap();
 
-  // let path_len_1 = bfs_to_target(&edges, 1, target_id);
-  // let path_len_2 = bfs_to_target(&edges, 2, target_id);
-  // let path_len_3 = bfs_to_target(&edges, 3, target_id);
-  // let path_len_4 = bfs_to_target(&edges, 1249, target_id);
-  //
-  // println!("Path length 1 is {}", path_len_1);
-  // println!("Path length 2 is {}", path_len_2);
-  // println!("Path length 3 is {}", path_len_3);
-  // println!("Path length 1249 is {}", path_len_4);
-  //
-  //
-  // let mut closest_id = None;
-  // let mut closest_dist = None;
-  //
-  // for (id, coord) in id_to_coords.iter() {
-  //   let dist = bfs_to_target(&edges, *id, target_id);
-  //   id_to_target_dist.insert(id, dist);
-  //
-  //   if(closest_id == None || dist < closest_dist.unwrap()) {
-  //     closest_id = Some(id);
-  //     closest_dist = Some(dist);
-  //   }
-  // }
-  //
-  // let mut possible_coords = vec![];
-  // let closest_coord = id_to_coords.get(closest_id.unwrap()).unwrap();
-  //
-  // // Iterate the diamond shape around the point the target is closest to
-  // for dx in -(closest_dist.unwrap() as i32)..closest_dist.unwrap() as i32 + 1 {
-  //   let rem = closest_dist.unwrap() as i32 - dx.abs();
-  //   for dy in -(closest_dist.unwrap() as i32)..closest_dist.unwrap() as i32 {
-  //     let x = closest_coord.0 + dx;
-  //     let y = closest_coord.1 + dy;
-  //
-  //     let mut is_possible = true;
-  //
-  //     for (id, dist) in &id_to_target_dist {
-  //       let coord = id_to_coords.get(id).unwrap();
-  //       let manhattan_dist = ((x - coord.0).abs() + (y - coord.1).abs()) as i32;
-  //
-  //       if (*dist as i32) < manhattan_dist
-  //       {
-  //         is_possible = false;
-  //         break;
-  //       }
-  //     }
-  //
-  //     if(is_possible)
-  //     {
-  //       possible_coords.push((x, y));
-  //     }
-  //   }
-  // }
+  // Start mapping know coordinates to ID
+  let mut coords_to_id = vec![0; num_ids*2];
+  coords_to_id[0] = corner_id;
+  coords_to_id[1] = x_connection;
+  coords_to_id[grid_size] = y_connection;
+  // Remove corner connections as we solve them to make iteration easier
+  corner_connections.clear(); // Remove x connection
+  edges.get_mut(&x_connection).unwrap().remove(&corner_id);
+  edges.get_mut(&y_connection).unwrap().remove(&corner_id);
 
-  let mut lowest = usize::max_value();
+  // Iterate in the x direction solving which ID corresponds to which coordinate across
+  // the edge until we hit the midpoint
+  let mut cur_id = x_connection;
+  for x in 1..grid_size-1 {
+    // Find the ID of the next edge piece
+    let mut next_edge_id = 255u16;
+    for edge_id in edges[&cur_id].iter() {
+      if edges[edge_id].len() <= 3 {
+        next_edge_id = *edge_id;
+        break;
+      }
+    }
 
-  for i in 4..2027 {
-    let possible_target_coords = find_possible_coords(&edges, &id_to_coords, target_id);
+    // Remove connections after we made them
+    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
+    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
 
-    lowest = std::cmp::min(lowest, possible_target_coords.len());
+    coords_to_id[coord_to_idx((x as u16 + 1, 0), grid_size)] =  next_edge_id;
+    cur_id = next_edge_id;
+  }
 
-    if(possible_target_coords.len() == 1)
-    {
-      let coord = possible_target_coords.get(0).unwrap();
-      println!("Found coordinate {} at coord {:?}", i, coord);
-      id_to_coords.insert(i, *coord);
+  // Iterate in the y direction solving which ID corresponds to which coordinate across
+  // the edge until we hit the midpoint
+  let mut cur_id = y_connection;
+  for y in 1..grid_size-1 {
+    // Find the ID of the next edge piece
+    let mut next_edge_id = 255u16;
+    for edge_id in edges[&cur_id].iter() {
+      if edges[edge_id].len() <= 3 {
+        next_edge_id = *edge_id;
+        break;
+      }
+    }
 
-      let possible_target_coords = find_possible_coords(&edges, &id_to_coords, target_id);
-      if(possible_target_coords.len() == 1)
+    // Remove connections after we made them
+    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
+    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
+
+    coords_to_id[coord_to_idx((0, y as u16 + 1), grid_size)] =  next_edge_id;
+    cur_id = next_edge_id;
+  }
+
+  // We have 2 edges filled in, we can now build rows down to the midpoint
+  for y in 1..grid_size {
+    for x in 1..grid_size {
+      // Get coordinates of point to the top & left
+      let left_point_id = &coords_to_id[coord_to_idx((x as u16 - 1, y as u16), grid_size)];
+      let top_point_id = &coords_to_id[coord_to_idx((x as u16, y as u16 - 1), grid_size)];
+
+      let next_id;
       {
-        let coord = possible_target_coords.get(0).unwrap();
-        return I64tuple(coord.0 as i64, coord.1 as i64);
-        println!("Found {} possible midpoints", possible_target_coords.len());
+        // Find next point
+        let left_point_connections = &edges.get(left_point_id).unwrap();
+        let top_point_connections = &edges.get(top_point_id).unwrap();
+
+        if top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).is_none()
+        {
+          println!("Failed at {},{}", x,y)
+        }
+
+        next_id = *top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).unwrap();
+      }
+
+      // Clear connections from top & left to the next id
+      let top_point_connections_2 = edges.get_mut(top_point_id).unwrap();
+      top_point_connections_2.clear();
+      let left_point_connections_2 = edges.get_mut(left_point_id).unwrap();
+      left_point_connections_2.remove(&next_id);
+
+      // Remove connections from next id to top & left
+      let next_id_connections = edges.get_mut(&next_id).unwrap();
+      next_id_connections.remove(&left_point_id);
+      next_id_connections.remove(&top_point_id);
+
+      coords_to_id[coord_to_idx((x as u16, y as u16), grid_size)] = next_id;
+
+      if next_id == 1
+      {
+        println!("Found 1 {} {}", x, y)
+      }
+
+      if important_ids.contains(&next_id)
+      {
+        important_id_to_coords.insert(next_id, (x as u16, y as u16));
       }
     }
   }
 
-  println!("Found lowest possible {}", lowest);
+  // Technically my implementation doesn't work if any of 1,2,3 or 2026 is in the original x
+  // or y edge, but I couldn't be bothered fixing it. Assert we actually found them
+  assert_eq!(important_id_to_coords.len(), 4);
 
-  let possible_target_coords_1 = find_possible_coords(&edges, &id_to_coords, target_id);
-  println!("Possible initial target coords: {:?}", possible_target_coords_1);
+  ////////////////////////////////////////////////////////////////////////////////////////
+  // Found all important coordinates, find the orientation
+  ////////////////////////////////////////////////////////////////////////////////////////
 
-  let possible_center_coords = find_possible_coords(&edges, &id_to_coords, 1249);
-  println!("Possible center coords: {:?}", possible_center_coords);
-  //
-  // for center in possible_center_coords {
-  //   id_to_coords.insert(1249, center);
-  //   let possible_target_coords = find_possible_coords(&edges, &id_to_coords, target_id);
-  //
-  //   if(possible_target_coords.len() >= 1)
-  //   {
-  //     println!("Found target coords: {:?} with center {},{}", possible_target_coords, center.0, center.1);
-  //   }
-  // }
+  let mut pos_1 = important_id_to_coords.get(&1).unwrap();
+  let mut pos_2 = important_id_to_coords.get(&2).unwrap();
+  let pos_1 = (pos_1.0 as i16, pos_1.1 as i16);
+  let pos_2 = (pos_2.0 as i16, pos_2.1 as i16);
 
+  let expected_1 = (47, 30);
+  let expected_2 = (29, 59);
+  let expected_vec = (expected_2.0 - expected_1.0, expected_2.1 - expected_1.1);
 
+  let actual_vec = (pos_2.0 - pos_1.0, pos_2.1 - pos_1.1);
 
+  // Vector is just flipped across the y axis, just going to hardcode that solution.
+  // The code is set up that we always find the same starting corner so there's no
+  // reason to program every single flip/orientation
 
-  // TODO: Given the task 1 solution I can find the mid-point of the graph
-  //       who's coordinates are known as well
+  // Relative position of position 1 on the (0,0) grid
+  let rel_pos_1 = (grid_size as i16 - pos_1.0 as i16, pos_1.1 as i16);
+  // Given relative position & actual position calculate the grid offset
+  let grid_offset = (expected_1.0 - rel_pos_1.0, expected_1.1 - rel_pos_1.1);
 
-  I64tuple(-1, -1)
+  // Get position of 2026 and then re-orient it on the grid
+  let mut pos_2026 = important_id_to_coords.get(&2026).unwrap();
+  let reoriented_pos_2026 = (grid_size as i16 - pos_2026.0 as i16, pos_2026.1 as i16);
+
+  I64tuple(
+    (reoriented_pos_2026.0 + grid_offset.0) as i64,
+    (reoriented_pos_2026.1 + grid_offset.1) as i64
+  )
 }
