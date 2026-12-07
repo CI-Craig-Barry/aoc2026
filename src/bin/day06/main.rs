@@ -198,14 +198,12 @@ pub fn task2(input: &[u8]) -> I64tuple {
 
   //Find any corner
   let corner_id = find_consistent_corner(&edges);
-  println!("Found corner {}", corner_id);
 
   // Treat one connection from the corner as the x direction & one
   // as the y, this may not be correct but it doesn't matter for what we are doing.
   // However, I assign x to the min ID & y to the max ID to ensure that they are
   // consistent across runs & therefore we don't have to change the orientation code
   let corner_connections = edges.get_mut(&corner_id).unwrap();
-  let mut corner_connections_iter = corner_connections.iter();
   let x_connection = *corner_connections.iter().min().unwrap();
   let y_connection = *corner_connections.iter().max().unwrap();
 
@@ -274,11 +272,6 @@ pub fn task2(input: &[u8]) -> I64tuple {
         let left_point_connections = &edges.get(left_point_id).unwrap();
         let top_point_connections = &edges.get(top_point_id).unwrap();
 
-        if top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).is_none()
-        {
-          println!("Failed at {},{}", x,y)
-        }
-
         next_id = *top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).unwrap();
       }
 
@@ -294,11 +287,6 @@ pub fn task2(input: &[u8]) -> I64tuple {
       next_id_connections.remove(&top_point_id);
 
       coords_to_id[coord_to_idx((x as u16, y as u16), grid_size)] = next_id;
-
-      if next_id == 1
-      {
-        println!("Found 1 {} {}", x, y)
-      }
 
       if important_ids.contains(&next_id)
       {
