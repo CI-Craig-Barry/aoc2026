@@ -1,6 +1,7 @@
 use std::cmp::PartialEq;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use aoc2026::{sample_utils, utils};
+use aoc2026::sample_utils::StringConsumer;
 
 #[derive(PartialEq)]
 #[derive(Debug)]
@@ -32,265 +33,238 @@ fn main() {
 }
 
 // Maps string to uuid for easier lookups
-type IdLookup<'a> = HashMap<&'a [u8], u64>;
-type IdToInstruction = HashMap<u64, Instruction>;
+type IdLookup<'a> = HashMap<&'a [u8], Uid>;
+type IdToInstruction = [Instruction; 1000];
+
+type Uid = u16;
 
 pub struct Instruction {
-  dependencies: Vec<u64>,
+  dependencies: [Uid; 2],
+  num_dependencies: usize,
   position: (i32, i32),
   kind: InstructionKind,
 }
 
+impl Instruction {
+  fn compute_position(
+    &self,
+    instructions: &IdToInstruction
+  ) -> (i32, i32) {
+    match self.kind {
+      InstructionKind::At {x, y} => (x, y),
+      InstructionKind::IsBetween { a, b } => {
+        let a_pos = instructions[a as usize].position;
+        let b_pos = instructions[b as usize].position;
+
+        // Sanity check execution order
+        assert_ne!(a_pos.0, i32::MIN);
+        assert_ne!(a_pos.1, i32::MIN);
+        assert_ne!(b_pos.0, i32::MIN);
+        assert_ne!(b_pos.1, i32::MIN);
+
+        ((a_pos.0 + b_pos.0) / 2,  (a_pos.1 + b_pos.1) / 2)
+      },
+      InstructionKind::AtRelative { src, x, y } => {
+        let src_pos = instructions[src as usize].position;
+
+        // Sanity check execution order
+        assert_ne!(src_pos.0, i32::MIN);
+        assert_ne!(src_pos.1, i32::MIN);
+
+        (src_pos.0 + x, src_pos.1 + y)
+      },
+      InstructionKind::None => unreachable!("Cannot process NONE instruction")
+    }
+  }
+}
+
 pub enum InstructionKind {
+  None,
   At {
     x: i32,
     y: i32,
   },
   AtRelative {
-    src: u64,
+    src: Uid,
     x: i32,
     y: i32
   },
   IsBetween {
-    a: u64,
-    b: u64
+    a: Uid,
+    b: Uid
   },
 }
 
-/// Resolves the topological execution order for `start` and all its dependencies.
-/// `deps[u]` contains the IDs that node `u` depends on (`dep` must run before `u`).
-/// Resolves the topological execution order for `start` and all its known dependencies.
-/// Dependencies not present in `instructions` are treated as already satisfied and ignored.
-pub fn topological_sort(
-  instructions: &HashMap<u64, Instruction>,
-  start: u64,
-) -> Result<Vec<u64>, String> {
-  if !instructions.contains_key(&start) {
-    return Err(format!("Start instruction ID {} not found", start));
-  }
-
-  // Traverse backward from start, collecting only dependencies that exist in the map
-  let mut required = HashSet::new();
-  let mut visit_queue = VecDeque::new();
-  required.insert(start);
-  visit_queue.push_back(start);
-
-  while let Some(id) = visit_queue.pop_front() {
-    let inst = &instructions[&id];
-
-    for &dep_id in &inst.dependencies {
-      if instructions.contains_key(&dep_id) && required.insert(dep_id) {
-        visit_queue.push_back(dep_id);
-      }
-    }
-  }
-
-  // Build forward edge map
-  let mut forward_adj: HashMap<u64, Vec<u64>> = HashMap::with_capacity(required.len());
-  let mut in_degree: HashMap<u64, usize> = HashMap::with_capacity(required.len());
-
-  for &id in &required {
-    in_degree.entry(id).or_insert(0);
-    let inst = &instructions[&id];
-
-    for &dep_id in &inst.dependencies {
-      if required.contains(&dep_id) {
-        forward_adj.entry(dep_id).or_default().push(id);
-        *in_degree.entry(id).or_insert(0) += 1;
-      }
-    }
-  }
-
-  // Setup queue with nodes that have 0 unresolved dependencies
-  let mut queue = VecDeque::new();
-  for (&id, &deg) in &in_degree {
-    if deg == 0 {
-      queue.push_back(id);
-    }
-  }
-
-  // Process the queue
-  let mut order = Vec::with_capacity(required.len());
-  while let Some(id) = queue.pop_front() {
-    order.push(id);
-
-    if let Some(dependents) = forward_adj.get(&id) {
-      for &dependent_id in dependents {
-        if let Some(deg) = in_degree.get_mut(&dependent_id) {
-          *deg -= 1;
-          if *deg == 0 {
-            queue.push_back(dependent_id);
-          }
-        }
-      }
-    }
-  }
-
-  // Check no circular dependencies exist
-  assert_eq!(order.len(), required.len(), "Circular dependency");
-
-  Ok(order)
-}
-
-fn get_id<'a>(dictionary: &mut IdLookup<'a>, key: &'a [u8]) -> u64
+fn get_id<'a>(dictionary: &mut IdLookup<'a>, key: &'a [u8]) -> Uid
 {
   assert_ne!(key.len(), 0);
 
-  let next_id = dictionary.len() as u64;
+  let next_id = dictionary.len() as Uid;
   *dictionary.entry(key).or_insert(next_id)
 }
 
-/// A second definition of an already-defined key; both definitions must agree.
-type Constraint = (u64, InstructionKind);
+fn parse_instruction<'a>(
+  consumer: &mut StringConsumer<'a>,
+  dictionary: &mut IdLookup<'a>,
+) -> Instruction
+{
+  let num_dependencies;
+  let mut key_dependencies = [Uid::MAX; 2];
 
-fn parse_inputs(input: &[u8]) -> (IdLookup<'_>, IdToInstruction, Vec<Constraint>) {
-  let mut dictionary: IdLookup = HashMap::with_capacity(2000);
-  get_id(&mut dictionary, b"SHOVEL"); // Hardcode shovel to zero ID
+  consumer.skip(" is ".len());
+  let instruction_char = consumer.next();
+  let instruction_kind = match instruction_char {
+    // Position
+    b'+' | b'-' => {
+      let sign = if instruction_char == b'-' { -1 } else { 1 };
+      let x = consumer.next_i32() * sign;
+      consumer.skip(",".len());
+      let sign = if consumer.next() == b'-' { -1 } else { 1 };
+      let y = consumer.next_i32() * sign;
+
+      consumer.skip(" from ".len());
+      let source = consumer.consume_bytes_until_char(b'\n');
+      let source_id = get_id(dictionary, source);
+
+      key_dependencies[0] = source_id;
+      num_dependencies = 1;
+
+      InstructionKind::AtRelative {
+        src: source_id,
+        x,
+        y
+      }
+    },
+    // Between
+    b'b' => {
+      consumer.skip("etween ".len());
+      let from = consumer.consume_bytes_until_char(b' ');
+      let from_key = get_id(dictionary, from);
+      consumer.skip(" and ".len());
+      let to = consumer.consume_bytes_until_char(b'\n');
+      let to_key = get_id(dictionary, to);
+
+      key_dependencies[0] = from_key;
+      key_dependencies[1] = to_key;
+      num_dependencies = 2;
+
+      InstructionKind::IsBetween { a: from_key, b: to_key}
+    }
+    // At
+    b'a' => {
+      consumer.skip("t ".len());
+      let x = consumer.next_i32();
+      consumer.skip(",".len());
+      let y = consumer.next_i32();
+
+      num_dependencies = 0;
+
+      InstructionKind::At { x, y }
+    },
+    _ => panic!("Unrecognized char {}", instruction_char)
+  };
+
+  // Skip newline to go to next line
+  consumer.skip("\n".len());
+
+  Instruction {
+    dependencies: key_dependencies,
+    num_dependencies,
+    position: (i32::MIN, i32::MIN),
+    kind: instruction_kind,
+  }
+}
+
+// Parses input & immediately skips any duplicate keys, stores IDs by their key
+fn parse_ignore_duplicates(input: &[u8]) -> (IdLookup<'_>, IdToInstruction) {
+  let mut dictionary: IdLookup = HashMap::with_capacity(1000);
+  get_id(&mut dictionary, b"SHOVEL"); // Hardcode shovel 0 ID
+  get_id(&mut dictionary, b"X"); // Hardcode X to 1 ID
+
   let mut consumer = sample_utils::StringConsumer::from_bytes(input);
-
-  let mut instructions: IdToInstruction = HashMap::with_capacity(2000);
-  let mut constraints: Vec<Constraint> = Vec::new();
+  let mut instructions: IdToInstruction = unsafe { std::mem::zeroed() };
 
   while !consumer.is_end() {
-    let key = consumer.consume_bytes_until_char(' ');
+    let key = consumer.consume_bytes_until_char(b' ');
     let key_id = get_id(&mut dictionary, key);
 
-    let mut key_dependencies = Vec::with_capacity(2);
-
-    consumer.skip(" is ".len());
-    let instruction_char = consumer.next();
-    let instruction_kind = match instruction_char {
-      // Position
-      '+' | '-' => {
-        let sign = if instruction_char == '-' { -1 } else { 1 };
-        let x = consumer.next_i32() * sign;
-        consumer.skip(",".len());
-        let sign = if consumer.next() == '-' { -1 } else { 1 };
-        let y = consumer.next_i32() * sign;
-
-        consumer.skip(" from ".len());
-        let source = consumer.consume_bytes_until_char('\n');
-        let source_id = get_id(&mut dictionary, source);
-
-        key_dependencies.push(source_id);
-
-        InstructionKind::AtRelative {
-          src: source_id,
-          x,
-          y
-        }
-      },
-      // Between
-      'b' => {
-        consumer.skip("etween ".len());
-        let from = consumer.consume_bytes_until_char(' ');
-        let from_key = get_id(&mut dictionary, from);
-        consumer.skip(" and ".len());
-        let to = consumer.consume_bytes_until_char('\n');
-        let to_key = get_id(&mut dictionary, to);
-
-        key_dependencies.push(from_key);
-        key_dependencies.push(to_key);
-
-        InstructionKind::IsBetween { a: from_key, b: to_key}
-      }
-      // At
-      'a' => {
-        consumer.skip("t ".len());
-        let x = consumer.next_i32();
-        consumer.skip(",".len());
-        let y = consumer.next_i32();
-
-        InstructionKind::At { x, y }
-      },
-      _ => panic!("Unrecognized char {}", instruction_char)
-    };
-
-    // Skip newline to go to next line
-    consumer.skip("\n".len());
-
-    // A repeated key is a constraint: keep the first definition, record the rest
-    if instructions.contains_key(&key_id) {
-      constraints.push((key_id, instruction_kind));
+    // Skip processing duplicates
+    if !matches!(instructions[key_id as usize].kind, InstructionKind::None) {
+      consumer.consume_until_char(b'\n');
+      consumer.skip(1);
       continue;
     }
 
-    instructions.insert(key_id, Instruction {
-      dependencies: key_dependencies,
-      position: (i32::MIN, i32::MIN),
-      kind: instruction_kind
-    });
+    let instruction = parse_instruction(&mut consumer, &mut dictionary);
+
+    // Overwrites in the case of duplicate keys
+    instructions[key_id as usize] = instruction
   }
 
-  (dictionary, instructions, constraints)
+  (dictionary, instructions)
 }
 
-fn process_inputs(
-  instruction: &mut Instruction,
-  instructions: &IdToInstruction,
-)
-{
-  // Check it hasn't been already executed
-  assert_eq!(instruction.position.0, i32::MIN);
-  assert_eq!(instruction.position.1, i32::MIN);
+// Parses input & stores all in their processed order rather than being lookupable
+// via their keys. This will also return the key of the 'X' variable & the number
+// of unique variables
+fn parse_with_duplicates(input: &[u8]) -> (IdLookup<'_>, Vec<(Uid, Instruction)>) {
+  let mut dictionary: IdLookup = HashMap::with_capacity(1000);
+  get_id(&mut dictionary, b"SHOVEL"); // Hardcode shovel 0 ID
+  get_id(&mut dictionary, b"X"); // Hardcode X to 1 ID
 
-  match instruction.kind {
-    InstructionKind::At {x, y} => {
-      instruction.position = (x, y)
-    }
-    InstructionKind::IsBetween { a, b } => {
-      let a_pos = instructions[&a].position;
-      let b_pos = instructions[&b].position;
+  let mut consumer = sample_utils::StringConsumer::from_bytes(input);
+  let mut instructions = Vec::with_capacity(1000) ;
 
-      // Sanity check execution order
-      assert_ne!(a_pos.0, i32::MIN);
-      assert_ne!(a_pos.1, i32::MIN);
-      assert_ne!(b_pos.0, i32::MIN);
-      assert_ne!(b_pos.1, i32::MIN);
+  while !consumer.is_end() {
+    let key = consumer.consume_bytes_until_char(b' ');
+    let key_id = get_id(&mut dictionary, key);
 
-      let half_pos = ((a_pos.0 + b_pos.0) / 2,  (a_pos.1 + b_pos.1) / 2);
-      instruction.position = half_pos;
-    }
-    InstructionKind::AtRelative { src, x, y } => {
-      let src_pos = instructions[&src].position;
+    let instruction = parse_instruction(&mut consumer, &mut dictionary);
 
-      // Sanity check execution order
-      assert_ne!(src_pos.0, i32::MIN);
-      assert_ne!(src_pos.1, i32::MIN);
-
-      let dest_pos = (src_pos.0 + x, src_pos.1 + y);
-      instruction.position = dest_pos;
-    }
+    instructions.push((key_id, instruction));
   }
+
+  (dictionary, instructions)
+}
+
+fn dfs_process(
+  id: usize,
+  instructions: &mut IdToInstruction
+) {
+  // Already processed (shared dependency)
+  if instructions[id].position.0 != i32::MIN {
+    return;
+  }
+
+  // Iterate to leaves first, process after
+  let (deps, num_deps) = (instructions[id].dependencies, instructions[id].num_dependencies);
+  for &dep in &deps[..num_deps] {
+    dfs_process(dep as usize, instructions);
+  }
+
+  instructions[id].position = instructions[id].compute_position(instructions);
 }
 
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> I64tuple {
-  let (dictionary, mut instructions, _) = parse_inputs(input);
+  let (dictionary, mut instructions) = parse_ignore_duplicates(input);
   // Sanity check
   assert_eq!(dictionary[b"SHOVEL".as_slice()], 0);
+  assert_eq!(dictionary[b"X".as_slice()], 1);
 
-  let cur_idx = 0;
-  let exec_order = topological_sort(&instructions, 0).unwrap();
+  dfs_process(0, &mut instructions);
 
-  for instruction_id in exec_order {
-     if let Some(mut instruction) = instructions.remove(&instruction_id) {
-      process_inputs(&mut instruction, &instructions);
-      instructions.insert(instruction_id, instruction);
-    }
-  }
-
-  let shovel_val = instructions[&0].position;
+  let shovel_val = instructions[0].position;
   I64tuple(shovel_val.0 as i64, shovel_val.1 as i64)
 }
 
 struct GaussianRow {
-  coefficients: BTreeMap<u64, f64>,
+  coefficients: BTreeMap<Uid, f64>,
   rhs: f64
 }
 
 impl GaussianRow {
-  fn normalize(&mut self, col: u64) {
+  fn normalize(&mut self, col: Uid) {
     let pivot_val = *self.coefficients.get(&col).unwrap();
 
     for coeff in &mut self.coefficients {
@@ -299,7 +273,7 @@ impl GaussianRow {
     self.rhs /= pivot_val;
   }
 
-  fn eliminate_cols(&mut self, col: u64, pivot_row: &GaussianRow) {
+  fn eliminate_cols(&mut self, col: Uid, pivot_row: &GaussianRow) {
     let factor = self.coefficients[&col];
 
     for (col_idx, pivot_coefficient) in &pivot_row.coefficients {
@@ -317,7 +291,7 @@ impl GaussianRow {
 }
 
 fn make_gaussian_row(
-  key: u64,
+  key: Uid,
   instruction: &InstructionKind,
   coordinate: u8 // 0 for x axis, 1 for y axis
 ) -> GaussianRow {
@@ -344,7 +318,8 @@ fn make_gaussian_row(
       coefficients.insert(*a, -0.5f64);
       coefficients.insert(*b, -0.5f64);
       rhs = 0f64;
-    }
+    },
+    _ => unreachable!("Unrecognized instruction kind")
   }
 
   GaussianRow { coefficients, rhs }
@@ -353,7 +328,7 @@ fn make_gaussian_row(
 /// Use gaussian elimination to solve a system of linear equations, this particular version
 /// uses sparsity so we don't need to have a like 800x800 matrix and loop over a massive
 /// amount of zeros
-fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  target: u64) -> i64 {
+fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  target: Uid) -> i64 {
   let mut pivot_row_idx = 0;
   let mut target_row_idx = -1i32;
   let num_rows = rows.len();
@@ -372,7 +347,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
     let mut min_num_nonzeros = u16::MAX;
     for (idx, row) in rows[pivot_row_idx..num_rows].iter().enumerate() {
       // Check if row contains the coefficient
-      let coeff = *row.coefficients.get(&(col as u64)).unwrap_or(&0f64);
+      let coeff = *row.coefficients.get(&(col as Uid)).unwrap_or(&0f64);
       if coeff.abs() >= 1e-10 {
         let num_nonzeros = row.coefficients.len();
         if num_nonzeros < min_num_nonzeros.into() {
@@ -386,7 +361,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
     // No pivot found, therefore this variable is unsolvable, only an issue
     // if its out actual target we are trying to solve for
     if best_row_idx == -1 {
-      if col as u64 == target {
+      if col as Uid == target {
         panic!("Target variable unsolvable")
       }
       // Ignore variable & skip to next
@@ -396,13 +371,13 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
     // Swap pivot row with best row
     rows.swap(pivot_row_idx, best_row_idx as usize);
     // If this is the variable we are targeting, keep track of where it lands
-    if col as u64 == target {
+    if col as Uid == target {
       target_row_idx = pivot_row_idx as i32;
     }
 
     // Normalize the row to the coefficient of the column we are on
     let pivot_row = &mut rows[pivot_row_idx];
-    pivot_row.normalize(col as u64);
+    pivot_row.normalize(col as Uid);
 
     // Iterator magic to split around the pivot row to prevent borrow checker issues
     let (above, below_and_pivot) = rows[..num_rows].split_at_mut(pivot_row_idx);
@@ -410,11 +385,11 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
     // Eliminate step to remove column from all other rows
     for row in above.iter_mut().chain(below.iter_mut()) {
       // This can't be the pivot row & is needs to actually have the relevant coefficient
-      if !row.coefficients.contains_key(&(col as u64)) {
+      if !row.coefficients.contains_key(&(col as Uid)) {
         continue;
       }
 
-      row.eliminate_cols(col as u64, &pivot_row);
+      row.eliminate_cols(col as Uid, &pivot_row);
     }
 
     // Exit check, only works if we've identified the target row
@@ -427,7 +402,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
       if target_row.coefficients.len() == 1
       {
         // Sanity check that the remaining coefficient is the correct one
-        assert_eq!(target, *target_row.coefficients.iter().next().unwrap().0 as u64);
+        assert_eq!(target, *target_row.coefficients.iter().next().unwrap().0 as Uid);
         return target_row.rhs.round() as i64;
       }
     }
@@ -441,23 +416,16 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
 /// Every definition (including repeated keys) is a linear equation over node
 /// positions; X is whatever value the whole system forces.
 pub fn task2(input: &[u8]) -> I64tuple {
-  let (dictionary, instructions, constraints) = parse_inputs(input);
+  let (dictionary, instructions) = parse_with_duplicates(input);
   let target = dictionary[b"X".as_slice()];
   let num_cols = dictionary.len();
 
-  // We have a vector of index ('dictionary key') to each instruction. This handles that
-  // some instructions are defined twice
-  let definitions: Vec<(u64, &InstructionKind)> = instructions.iter()
-    .map(|(&k, i)| (k, &i.kind))
-    .chain(constraints.iter().map(|(k, kind)| (*k, kind)))
+  let mut gaussian_rows_x = instructions.iter()
+    .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind, 0))
     .collect();
 
-  let mut gaussian_rows_x = definitions.iter()
-    .map(|&(key, instruction)| make_gaussian_row(key, instruction, 0))
-    .collect();
-
-  let mut gaussian_rows_y = definitions.iter()
-    .map(|&(key, instruction)| make_gaussian_row(key, instruction, 1))
+  let mut gaussian_rows_y = instructions.iter()
+    .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind, 1))
     .collect();
 
   let target_x = gauss_jordan_sparse_solve(&mut gaussian_rows_x, num_cols, target);

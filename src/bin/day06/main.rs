@@ -45,7 +45,7 @@ fn parse_graph(input: &[u8]) -> EdgeGraph {
       edges.entry(source_id).or_insert_with(|| HashSet::with_capacity(4)).insert(dest_id as u16);
       edges.entry(dest_id).or_insert_with(|| HashSet::with_capacity(4)).insert(source_id);
 
-      if consumer.is_end() || consumer.next() == '\n' {
+      if consumer.is_end() || consumer.next() == b'\n' {
         break;
       }
     }
@@ -73,7 +73,7 @@ fn parse_graph_raw(input: &[u8]) -> RawGraph {
       *dest_len += 1;
       edges[dest_id as usize][*dest_len as usize] = source_id;
 
-      if consumer.is_end() || consumer.next() == '\n' {
+      if consumer.is_end() || consumer.next() == b'\n' {
         break;
       }
     }

@@ -32,7 +32,7 @@ struct PasswordProperties<'a> {
 fn parse_password_properties(input: &[u8]) -> PasswordProperties<'_> {
     let mut consumer = StringConsumer::from_bytes(input);
     consumer.skip("Seed: ".len());
-    let seed = consumer.consume_bytes_until_char('\n');
+    let seed = consumer.consume_bytes_until_char(b'\n');
     consumer.skip("\nPassword start: ".len());
     let start = consumer.next_u16();
     consumer.skip("\nPassword length: ".len());

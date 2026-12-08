@@ -101,181 +101,109 @@ pub mod utils {
 }
 
 pub mod sample_utils {
+  use std::ops::{Add, Mul};
+
   pub struct StringConsumer<'a> {
-    /// Borrowed bytes of the input (no copy)
+    /// The unread remainder of the input (borrowed, no copy)
     bytes: &'a [u8],
-    /// Store current position in the string
-    pos: usize,
-    /// Store the size of the bytes
-    len: usize,
   }
 
   impl<'a> StringConsumer<'a> {
+    #[inline]
     pub fn from_str(input: &'a str) -> Self {
-      let bytes = input.as_bytes();
-
-      Self {
-        pos: 0,
-        len: bytes.len(),
-        bytes,
-      }
+      Self { bytes: input.as_bytes() }
     }
 
+    #[inline]
     pub fn from_bytes(input: &'a [u8]) -> Self {
-      Self {
-        pos: 0,
-        len: input.len(),
-        bytes: input,
-      }
+      Self { bytes: input }
     }
-    
+
+    #[inline]
     pub fn is_end(&self) -> bool {
-      self.pos >= self.len
+      self.bytes.is_empty()
     }
 
+    #[inline]
     pub fn skip(&mut self, amt: usize) {
-      self.pos += amt;
+      // Skipping past the end is allowed (e.g. a trailing newline that isn't there)
+      let amt = amt.min(self.bytes.len());
+      // SAFETY: amt is clamped to the slice length
+      self.bytes = unsafe { self.bytes.get_unchecked(amt..) };
     }
 
+    #[inline]
+    
+    pub fn skip_until_char(&mut self, ch: char) {
+      let n = self.bytes.iter().take_while(|&&b| b != ch as u8).count();
+      self.skip(n);
+    }
+
+    #[inline]
     pub fn skip_str(&mut self, str: &str) {
-      self.pos += str.len();
+      self.skip(str.len());
     }
 
-    pub fn next(&mut self) -> char {
-      let byte = self.bytes[self.pos];
-      self.pos += 1;
-
-      byte as char
+    /// Consume and return the next byte
+    #[inline]
+    pub fn next(&mut self) -> u8 {
+      let [b, rest @ ..] = self.bytes else { panic!("next() at end of input") };
+      self.bytes = rest;
+      *b
     }
 
-    pub fn next_u8(&mut self) -> u8 {
-      let mut result = 0;
+    /// Parse an unsigned run of ASCII digits (stops at the first non-digit)
+    #[inline(always)]
+    fn parse_digits<T: From<u8> + Mul<Output = T> + Add<Output = T> + Copy>(&mut self) -> T {
+      let ten = T::from(10);
+      let mut result = T::from(0);
 
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
-
-        if b.is_ascii_digit() {
-          // Convert ascii char to actual digit
-          let digit = b - b'0';
-          result *= 10;
-          result += digit as u8;
-          self.pos += 1;
-        }
-        else {
+      while let [b, rest @ ..] = self.bytes {
+        let digit = b.wrapping_sub(b'0');
+        if digit > 9 {
           break;
         }
+        result = result * ten + T::from(digit);
+        self.bytes = rest;
       }
 
       result
     }
 
-    pub fn next_u16(&mut self) -> u16 {
-      let mut result = 0u16;
+    #[inline]
+    pub fn next_u8(&mut self) -> u8 { self.parse_digits() }
 
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
+    #[inline]
+    pub fn next_u16(&mut self) -> u16 { self.parse_digits() }
 
-        if b.is_ascii_digit() {
-          // Convert ascii char to actual digit
-          let digit = b - b'0';
-          result *= 10;
-          result += digit as u16;
-          self.pos += 1;
-        }
-        else {
-          break;
-        }
-      }
+    #[inline]
+    pub fn next_u32(&mut self) -> u32 { self.parse_digits() }
 
-      result
+    /// Parses digits only; a leading '-' is not handled
+    #[inline]
+    pub fn next_i32(&mut self) -> i32 { self.parse_digits() }
+
+    #[inline]
+    pub fn consume_string(&mut self) -> &'a str {
+      let n = self.bytes.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+      let (letters, rest) = self.bytes.split_at(n);
+      self.bytes = rest;
+      // ASCII letters are always valid UTF-8
+      std::str::from_utf8(letters).expect("Invalid UTF-8")
     }
 
-    pub fn next_u32(&mut self) -> u32 {
-      let mut result = 0u32;
-
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
-
-        if b.is_ascii_digit() {
-          // Convert ascii char to actual digit
-          let digit = b - b'0';
-          result *= 10;
-          result += digit as u32;
-          self.pos += 1;
-        }
-        else {
-          break;
-        }
-      }
-
-      result
+    #[inline]
+    pub fn consume_until_char(&mut self, stop: u8) -> &'a str {
+      std::str::from_utf8(self.consume_bytes_until_char(stop)).expect("Invalid UTF-8")
     }
 
-    pub fn next_i32(&mut self) -> i32 {
-      let mut result = 0;
-
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
-
-        if b.is_ascii_digit() {
-          // Convert ascii char to actual digit
-          let digit = b - b'0';
-          result *= 10;
-          result += digit as i32;
-          self.pos += 1;
-        }
-        else {
-          break;
-        }
-      }
-
-      result
-    }
-
-    pub fn consume_letters(&mut self) -> &'a str {
-      let start_pos = self.pos;
-
-      loop {
-        let b = self.bytes[self.pos];
-
-        if !b.is_ascii_alphabetic() || self.pos == self.len - 1 {
-          return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8");
-        }
-
-        self.pos += 1
-      }
-    }
-
-    pub fn consume_until_char(&mut self, stop_char: char) -> String {
-      let start_pos = self.pos;
-
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
-
-        if b as char == stop_char {
-          return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8").parse().unwrap();
-        }
-
-        self.pos += 1
-      }
-
-      return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8").parse().unwrap();
-    }
-
-    pub fn consume_bytes_until_char(&mut self, stop_char: char) -> &'a [u8] {
-      let start_pos = self.pos;
-
-      while self.pos < self.len {
-        let b = self.bytes[self.pos];
-
-        if b as char == stop_char {
-          return &self.bytes[start_pos..self.pos];
-        }
-
-        self.pos += 1
-      }
-
-      return &self.bytes[start_pos..self.pos];
+    /// Consume up to (not including) `stop`, or to the end of input
+    #[inline]
+    pub fn consume_bytes_until_char(&mut self, stop: u8) -> &'a [u8] {
+      let n = self.bytes.iter().position(|&b| b == stop).unwrap_or(self.bytes.len());
+      let (head, rest) = self.bytes.split_at(n);
+      self.bytes = rest;
+      head
     }
   }
 }
