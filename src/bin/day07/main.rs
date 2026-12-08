@@ -79,6 +79,7 @@ impl Instruction {
 }
 
 pub enum InstructionKind {
+  #[allow(dead_code)]
   None,
   At {
     x: i32,

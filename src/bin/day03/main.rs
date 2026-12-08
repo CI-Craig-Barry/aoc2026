@@ -26,11 +26,13 @@ struct Grid<'a>
   stride: usize, // Length of row in input, width + 1 in practice
   height: usize,
   input: &'a [u8],
-  tree_idxs: Vec<usize>
+  tree_idxs: Vec<usize>,
+  tree_coords: Vec<(i32, i32)>
 }
 
 impl Grid<'_>
 {
+  #[inline]
   fn idx_to_coord(&self, idx: usize) -> (i32, i32)
   {
     (
@@ -40,20 +42,24 @@ impl Grid<'_>
   }
 
 
+  #[inline]
   fn coord_to_idx(&self, coord: (i32, i32)) -> usize
   {
     coord.0 as usize + (coord.1 as usize * self.stride)
   }
 
 
+  #[inline]
   fn is_real_pos (&self, x: i32, y: i32) -> bool {
     x >= 0 && x < self.width as i32 && y >= 0 && y < self.height as i32
   }
 
+  #[inline]
   fn has_tree(&self, x_pos: i32, y_pos: i32) -> bool
   {
-    // Debug bounds check, shouldn't be required once validated
-    assert!(self.is_real_pos(x_pos, y_pos), "Attempted to check for tree outside of grid {} {}", x_pos, y_pos);
+    if !self.is_real_pos(x_pos, y_pos) {
+      return false
+    }
 
     // No bounds checking, calling code must be correct
     let idx = self.coord_to_idx((x_pos, y_pos));
@@ -90,10 +96,10 @@ fn is_diagonal_sq(
 {
   let vec_to_tr = (tr.0 - tl.0, tr.1 - tl.1);
   let vec_to_tr_clockwise = (-vec_to_tr.1, vec_to_tr.0);
-  if !grid.has_tree(tr.0, tr.1)
-  {
-    return false;
-  }
+  // if !grid.has_tree(tr.0, tr.1)
+  // {
+  //   return false;
+  // }
 
   let br = (tr.0 + vec_to_tr_clockwise.0, tr.1 + vec_to_tr_clockwise.1);
   if !grid.has_tree(br.0, br.1)
@@ -143,6 +149,7 @@ pub fn task1(input: &[u8]) -> i64
     stride,
     height,
     input,
+    tree_coords: vec![],
     tree_idxs: Vec::with_capacity((width * height) / 10)
   };
 
@@ -178,25 +185,62 @@ pub fn task1(input: &[u8]) -> i64
   count
 }
 
+
+#[inline]
+fn idx_to_coord(idx: usize, width: usize) -> (i32, i32)
+{
+  (
+    (idx % width) as i32,
+    (idx / (width + 1)) as i32
+  )
+}
+
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
-  let width = input.len().isqrt();
-  let stride = width + 1;
-  let height = (input.len() / stride) + 1;
+  let size = input.len().isqrt();
+  let stride = size + 1;
+
+  let mut tree_coords = Vec::with_capacity(1024);
+  for (idx, b) in input.iter().enumerate() {
+    if *b == b'#' {
+      tree_coords.push(
+        (
+          (idx % stride) as i32,
+          (idx / (size + 1)) as i32
+        )
+      );
+    }
+  }
 
   let grid = Grid {
-    width,
+    width: size,
     stride,
-    height,
+    height: size,
     input,
-    tree_idxs: vec![] // Don't need for this problem
+    tree_idxs: vec![],
+    tree_coords,
   };
 
-  let mut count = 0i64;
-  for y in 0..grid.height {
-    for x in 0..grid.width {
-      if grid.has_tree(x as i32, y as i32) {
-        count += find_num_rotated_squares_from_tl_point(&grid, x as i32, y as i32) as i64;
+  let num_idxs = grid.tree_coords.len();
+  let mut count = 0;
+  for i1 in 0..num_idxs {
+    let c1 = &grid.tree_coords[i1];
+    let max_y = c1.0 + c1.1;
+
+    for i2 in i1+1..num_idxs {
+      let c2 = &grid.tree_coords[i2];
+
+      // No need to check y axis as that will always be true as coordiantes
+      // are passed left-to-right line by line & i2 is always ahead of i1
+      if c2.0 > c1.0 {
+        if is_diagonal_sq(&grid, *c1, *c2) {
+          count += 1;
+        }
+      }
+      // If we break this y limit all squares fall outside the bounds, we
+      // can skip the rest of this iteration
+      else if c2.1 > max_y {
+        break;
       }
     }
   }

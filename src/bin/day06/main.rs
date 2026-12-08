@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use aoc2026::sample_utils::StringConsumer;
 use aoc2026::utils;
 
@@ -128,7 +128,7 @@ pub fn task1(input: &[u8]) -> i64 {
   // Track 2 backwards neighbours & 2 forwards neighbours at all time
   let mut prev;
   let mut cur = corner;
-  let mut start_neighbours = neighbours(cur, &edges);
+  let start_neighbours = neighbours(cur, &edges);
   let mut next = [start_neighbours[0], start_neighbours[1]];
 
   // The move towards the middle is the shared neighbour between the 2 forwards neighbours.
