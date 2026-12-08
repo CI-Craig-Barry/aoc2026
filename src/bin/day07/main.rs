@@ -32,7 +32,7 @@ fn main() {
 }
 
 // Maps string to uuid for easier lookups
-type IdLookup = HashMap<String, u64>;
+type IdLookup<'a> = HashMap<&'a [u8], u64>;
 type IdToInstruction = HashMap<u64, Instruction>;
 
 pub struct Instruction {
@@ -132,33 +132,28 @@ pub fn topological_sort(
   Ok(order)
 }
 
-fn get_id(dictionary: &mut IdLookup, str: &str) -> u64
+fn get_id<'a>(dictionary: &mut IdLookup<'a>, key: &'a [u8]) -> u64
 {
-  assert_ne!(str.len(), 0);
-
-  if dictionary.contains_key(str) {
-    return dictionary[str];
-  }
+  assert_ne!(key.len(), 0);
 
   let next_id = dictionary.len() as u64;
-  dictionary.insert(str.into(), next_id);
-  next_id
+  *dictionary.entry(key).or_insert(next_id)
 }
 
 /// A second definition of an already-defined key; both definitions must agree.
 type Constraint = (u64, InstructionKind);
 
-fn parse_inputs(input: &[u8]) -> (IdLookup, IdToInstruction, Vec<Constraint>) {
+fn parse_inputs(input: &[u8]) -> (IdLookup<'_>, IdToInstruction, Vec<Constraint>) {
   let mut dictionary: IdLookup = HashMap::with_capacity(2000);
-  get_id(&mut dictionary, "SHOVEL"); // Hardcode shovel to zero ID
+  get_id(&mut dictionary, b"SHOVEL"); // Hardcode shovel to zero ID
   let mut consumer = sample_utils::StringConsumer::from_bytes(input);
 
   let mut instructions: IdToInstruction = HashMap::with_capacity(2000);
   let mut constraints: Vec<Constraint> = Vec::new();
 
   while !consumer.is_end() {
-    let key = consumer.consume_until_char(' ');
-    let key_id = get_id(&mut dictionary, &key);
+    let key = consumer.consume_bytes_until_char(' ');
+    let key_id = get_id(&mut dictionary, key);
 
     let mut key_dependencies = Vec::with_capacity(2);
 
@@ -174,8 +169,8 @@ fn parse_inputs(input: &[u8]) -> (IdLookup, IdToInstruction, Vec<Constraint>) {
         let y = consumer.next_i32() * sign;
 
         consumer.skip(" from ".len());
-        let source = consumer.consume_until_char('\n');
-        let source_id = get_id(&mut dictionary, &source);
+        let source = consumer.consume_bytes_until_char('\n');
+        let source_id = get_id(&mut dictionary, source);
 
         key_dependencies.push(source_id);
 
@@ -188,11 +183,11 @@ fn parse_inputs(input: &[u8]) -> (IdLookup, IdToInstruction, Vec<Constraint>) {
       // Between
       'b' => {
         consumer.skip("etween ".len());
-        let from = consumer.consume_until_char(' ');
-        let from_key = get_id(&mut dictionary, &from);
+        let from = consumer.consume_bytes_until_char(' ');
+        let from_key = get_id(&mut dictionary, from);
         consumer.skip(" and ".len());
-        let to = consumer.consume_until_char('\n');
-        let to_key = get_id(&mut dictionary, &to);
+        let to = consumer.consume_bytes_until_char('\n');
+        let to_key = get_id(&mut dictionary, to);
 
         key_dependencies.push(from_key);
         key_dependencies.push(to_key);
@@ -273,7 +268,7 @@ fn process_inputs(
 pub fn task1(input: &[u8]) -> I64tuple {
   let (dictionary, mut instructions, _) = parse_inputs(input);
   // Sanity check
-  assert_eq!(dictionary["SHOVEL"], 0);
+  assert_eq!(dictionary[b"SHOVEL".as_slice()], 0);
 
   let cur_idx = 0;
   let exec_order = topological_sort(&instructions, 0).unwrap();
@@ -447,7 +442,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
 /// positions; X is whatever value the whole system forces.
 pub fn task2(input: &[u8]) -> I64tuple {
   let (dictionary, instructions, constraints) = parse_inputs(input);
-  let target = dictionary["X"];
+  let target = dictionary[b"X".as_slice()];
   let num_cols = dictionary.len();
 
   // We have a vector of index ('dictionary key') to each instruction. This handles that

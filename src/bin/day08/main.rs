@@ -23,16 +23,16 @@ fn main() {
     utils::exec(&get_details());
 }
 
-struct PasswordProperties {
-    seed: String,
+struct PasswordProperties<'a> {
+    seed: &'a [u8],
     start: u16,
     len: u16,
 }
 
-fn parse_password_properties(input: &[u8]) -> PasswordProperties {
+fn parse_password_properties(input: &[u8]) -> PasswordProperties<'_> {
     let mut consumer = StringConsumer::from_bytes(input);
     consumer.skip("Seed: ".len());
-    let seed = consumer.consume_until_char('\n');
+    let seed = consumer.consume_bytes_until_char('\n');
     consumer.skip("\nPassword start: ".len());
     let start = consumer.next_u16();
     consumer.skip("\nPassword length: ".len());
@@ -85,7 +85,7 @@ fn solve(input: &[u8], start_offset: u64) -> String {
 
     for i in start_idx..end_idx {
         let idx = get_initial_idx(i, seed_len);
-        password.push(properties.seed.chars().nth(idx as usize).unwrap());
+        password.push(properties.seed[idx as usize] as char);
     }
 
     password

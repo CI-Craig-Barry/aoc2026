@@ -101,18 +101,18 @@ pub mod utils {
 }
 
 pub mod sample_utils {
-  pub struct StringConsumer {
-    /// Store's all the bytes of the string
-    bytes: Box<[u8]>,
+  pub struct StringConsumer<'a> {
+    /// Borrowed bytes of the input (no copy)
+    bytes: &'a [u8],
     /// Store current position in the string
     pos: usize,
     /// Store the size of the bytes
     len: usize,
   }
 
-  impl StringConsumer{
-    pub fn from_str(input: String) -> Self {
-      let bytes = input.into_bytes().into_boxed_slice();
+  impl<'a> StringConsumer<'a> {
+    pub fn from_str(input: &'a str) -> Self {
+      let bytes = input.as_bytes();
 
       Self {
         pos: 0,
@@ -121,11 +121,11 @@ pub mod sample_utils {
       }
     }
 
-    pub fn from_bytes(input: &[u8]) -> Self {
+    pub fn from_bytes(input: &'a [u8]) -> Self {
       Self {
         pos: 0,
         len: input.len(),
-        bytes: input.into(),
+        bytes: input,
       }
     }
     
@@ -232,7 +232,7 @@ pub mod sample_utils {
       result
     }
 
-    pub fn consume_letters(& mut self) -> &str {
+    pub fn consume_letters(&mut self) -> &'a str {
       let start_pos = self.pos;
 
       loop {
@@ -260,6 +260,22 @@ pub mod sample_utils {
       }
 
       return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8").parse().unwrap();
+    }
+
+    pub fn consume_bytes_until_char(&mut self, stop_char: char) -> &'a [u8] {
+      let start_pos = self.pos;
+
+      while self.pos < self.len {
+        let b = self.bytes[self.pos];
+
+        if b as char == stop_char {
+          return &self.bytes[start_pos..self.pos];
+        }
+
+        self.pos += 1
+      }
+
+      return &self.bytes[start_pos..self.pos];
     }
   }
 }
