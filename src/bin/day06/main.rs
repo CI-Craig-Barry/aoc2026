@@ -143,7 +143,7 @@ pub fn task1(input: &[u8]) -> i64 {
     }
 
     // If all BFS algorithm meet in the middle,
-    if(queue.len() == 1)
+    if queue.len() == 1
     {
       break;
     }
@@ -272,8 +272,8 @@ pub fn task2(input: &[u8]) -> I64tuple {
   // Found all important coordinates, find the orientation
   ////////////////////////////////////////////////////////////////////////////////////////
 
-  let mut pos_1 = important_id_to_coords.get(&1).unwrap();
-  let mut pos_2 = important_id_to_coords.get(&2).unwrap();
+  let pos_1 = important_id_to_coords.get(&1).unwrap();
+  let pos_2 = important_id_to_coords.get(&2).unwrap();
   let pos_1 = (pos_1.0 as i16, pos_1.1 as i16);
   let pos_2 = (pos_2.0 as i16, pos_2.1 as i16);
 
@@ -293,7 +293,7 @@ pub fn task2(input: &[u8]) -> I64tuple {
   let grid_offset = (expected_1.0 - rel_pos_1.0, expected_1.1 - rel_pos_1.1);
 
   // Get position of 2026 and then re-orient it on the grid
-  let mut pos_2026 = important_id_to_coords.get(&2026).unwrap();
+  let pos_2026 = important_id_to_coords.get(&2026).unwrap();
   let reoriented_pos_2026 = (grid_size as i16 - pos_2026.0 as i16, pos_2026.1 as i16);
 
   I64tuple(
