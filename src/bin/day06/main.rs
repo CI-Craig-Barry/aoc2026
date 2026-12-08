@@ -56,9 +56,10 @@ fn parse_graph(input: &[u8]) -> EdgeGraph {
 
 type RawGraph = [[u16; 5]; 2027];
 
-fn parse_graph_raw(input: &[u8]) -> RawGraph {
+fn parse_graph_raw(input: &[u8]) -> (RawGraph, usize) {
   let mut edges = [[0u16; 5]; 2027];
   let mut consumer = StringConsumer::from_bytes(input);
+  let mut num_edges = 0;
 
   // Parse edges
   while let source_id = consumer.next_u16() && source_id != 0 {
@@ -73,27 +74,27 @@ fn parse_graph_raw(input: &[u8]) -> RawGraph {
       *dest_len += 1;
       edges[dest_id as usize][*dest_len as usize] = source_id;
 
+      num_edges += 1;
+
       if consumer.is_end() || consumer.next() == b'\n' {
         break;
       }
     }
   }
 
-  edges
+  (edges, num_edges)
 }
 
 fn coord_to_idx(coord: (u16, u16), width: usize) -> usize {
   (coord.0 as usize) + (coord.1 as usize * width)
 }
-
-fn find_all_corners_raw(edges: &RawGraph) -> Vec<u16>
+fn find_first_corner_raw(edges: &RawGraph) -> u16
 {
   edges.iter()
       .enumerate()
-      .filter(|(_, v)| v[0] == 2)
+      .find(|(_, v)| v[0] == 2)
       .map(|(id, _)| id as u16)
-      .take(4)
-      .collect()
+      .unwrap()
 }
 
 /// Always gets the same corner so we don't need to worry about
@@ -110,46 +111,44 @@ fn find_consistent_corner(edges: &EdgeGraph) -> u16
   *corners[3]
 }
 
+#[inline]
+fn neighbours(id: u16, edges: &RawGraph) -> &[u16] {
+  return &edges[id as usize][1..=edges[id as usize][0] as usize];
+}
+
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
-  let edges = parse_graph_raw(input);
-  let corners = find_all_corners_raw(&edges);
+  let (edges, num_edges) = parse_graph_raw(input);
+  let corner = find_first_corner_raw(&edges);
 
-  // BFS from all 4 corners simultaneously until they meet in the middle
-  let mut visited = [false; 2027];
-  let mut queue = VecDeque::with_capacity(1000);
-  queue.push_back(corners[0]);
-  queue.push_back(corners[1]);
-  queue.push_back(corners[2]);
-  queue.push_back(corners[3]);
-  visited[corners[0] as usize] = true;
-  visited[corners[1] as usize] = true;
-  visited[corners[2] as usize] = true;
-  visited[corners[3] as usize] = true;
+  // Terrible formula to establish the number of nodes from the number of edges
+  let grid_size = (1 + (1 + 2 * num_edges).isqrt()) / 2;
+  let mid_point = grid_size / 2;
 
-  loop {
-    let num_at_level = queue.len();
+  // Track 2 backwards neighbours & 2 forwards neighbours at all time
+  let mut prev;
+  let mut cur = corner;
+  let mut start_neighbours = neighbours(cur, &edges);
+  let mut next = [start_neighbours[0], start_neighbours[1]];
 
-    for i in 0..num_at_level {
-      let cur = queue.pop_front().unwrap();
-      let neighbours = &edges[cur as usize][1..5];
+  // The move towards the middle is the shared neighbour between the 2 forwards neighbours.
+  // Once you move diagonally establish your new forwards & backwards neighbours (your new backwards
+  // neighbours are the ones you previously used to establish the diagonal, the new forwards
+  // neighbours are the remaining). Do this until you reach the middle
+  for i in 0..mid_point {
+    let next_1_neighbours = neighbours(next[0], &edges);
+    let next_2_neighbours = neighbours(next[1], &edges);
+    cur = *next_1_neighbours
+        .iter()
+        .find(|item| **item != cur && next_2_neighbours.contains(item))
+        .unwrap();
 
-      for &neighbour in neighbours {
-        if !visited[neighbour as usize] {
-          visited[neighbour as usize] = true;
-          queue.push_back(neighbour);
-        }
-      }
-    }
-
-    // If all BFS algorithm meet in the middle,
-    if queue.len() == 1
-    {
-      break;
-    }
+    prev = next;
+    let mut next_iter = neighbours(cur, &edges).iter().copied().filter(|n| !prev.contains(n));
+    next = [next_iter.next().unwrap(), next_iter.next().unwrap()];
   }
 
-  queue.pop_front().unwrap() as i64
+  cur as i64
 }
 
 
