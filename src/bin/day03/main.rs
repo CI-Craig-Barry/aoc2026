@@ -50,18 +50,14 @@ impl Grid<'_>
 
 
   #[inline]
-  fn is_real_pos (&self, x: i32, y: i32) -> bool {
-    x >= 0 && x < self.width as i32 && y >= 0 && y < self.height as i32
-  }
-
-  #[inline]
   fn has_tree(&self, x_pos: i32, y_pos: i32) -> bool
   {
-    if !self.is_real_pos(x_pos, y_pos) {
-      return false
+    // No need to top the top boundary given implementation
+    if !(x_pos >= 0 && x_pos < self.width as i32 && y_pos < self.height as i32)
+    {
+      return false;
     }
 
-    // No bounds checking, calling code must be correct
     let idx = self.coord_to_idx((x_pos, y_pos));
     self.input[idx] == b'#'
   }
@@ -96,45 +92,18 @@ fn is_diagonal_sq(
 {
   let vec_to_tr = (tr.0 - tl.0, tr.1 - tl.1);
   let vec_to_tr_clockwise = (-vec_to_tr.1, vec_to_tr.0);
-  // if !grid.has_tree(tr.0, tr.1)
-  // {
-  //   return false;
-  // }
+  // Skip checking if tr tree exists, caller will do it
 
   let br = (tr.0 + vec_to_tr_clockwise.0, tr.1 + vec_to_tr_clockwise.1);
+  // Calling code checks this is within the grid
   if !grid.has_tree(br.0, br.1)
   {
     return false;
   }
 
   let bl = (tl.0 + vec_to_tr_clockwise.0, tl.1 + vec_to_tr_clockwise.1);
+  // Calling code
   grid.has_tree(bl.0, bl.1)
-}
-
-/// Find the number of rotated squares given the top left point position
-fn find_num_rotated_squares_from_tl_point(grid: &Grid, x_pos: i32, y_pos: i32) -> usize
-{
-  let mut count = 0;
-
-  // Left boundary, x_pos - delta_y > 0 to prevent overflowing grid to the left
-  let max_y = min(grid.height, (y_pos + x_pos + 1) as usize);
-
-  // Iterate each column from the maximum
-  for y in y_pos..max_y as i32 {
-    // Basic check that we can't exceed the right boundary
-    let max_x_1 = grid.width as i32; // (right boundary)
-    // Check that our points don't exceed the bottom of the grid, this works
-    // because the br.y = y + (x - x_pos), so br.y can't exceed height
-    let max_x_2 = x_pos + grid.height as i32 - y; //(bottom boundary)
-
-    for x in (x_pos + 1)..min(max_x_1, max_x_2) {
-      if is_diagonal_sq(grid, (x_pos, y_pos), (x, y)) {
-        count += 1;
-      }
-    }
-  }
-
-  count
 }
 
 
@@ -185,21 +154,12 @@ pub fn task1(input: &[u8]) -> i64
   count
 }
 
-
-#[inline]
-fn idx_to_coord(idx: usize, width: usize) -> (i32, i32)
-{
-  (
-    (idx % width) as i32,
-    (idx / (width + 1)) as i32
-  )
-}
-
 #[allow(unused_variables)]
 pub fn task2(input: &[u8]) -> i64 {
   let size = input.len().isqrt();
   let stride = size + 1;
 
+  // Store only coordinates of the actual trees
   let mut tree_coords = Vec::with_capacity(1024);
   for (idx, b) in input.iter().enumerate() {
     if *b == b'#' {
@@ -221,17 +181,23 @@ pub fn task2(input: &[u8]) -> i64 {
     tree_coords,
   };
 
+  // Perform double iterator search on only tree positions, skips all empty spaces
+  // the 2nd iterator can finish early after a specific y limit & we can early-fail
+  // coordinates to the -x of the first iterator as that will just produce duplicates
+  // on the +x
   let num_idxs = grid.tree_coords.len();
   let mut count = 0;
   for i1 in 0..num_idxs {
     let c1 = &grid.tree_coords[i1];
-    let max_y = c1.0 + c1.1;
+    let max_y = size.min((c1.0 + c1.1) as usize) as i32;
 
     for i2 in i1+1..num_idxs {
       let c2 = &grid.tree_coords[i2];
 
       // No need to check y axis as that will always be true as coordiantes
-      // are passed left-to-right line by line & i2 is always ahead of i1
+      // are passed left-to-right line by line & i2 is always ahead of i1. Otherwise
+      // we only do the check if c2.x > c1.x so we are only finding squares in one
+      // direction & not dealing with duplicates
       if c2.0 > c1.0 {
         if is_diagonal_sq(&grid, *c1, *c2) {
           count += 1;
