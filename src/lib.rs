@@ -190,6 +190,27 @@ pub mod sample_utils {
       result
     }
 
+    pub fn next_u32(&mut self) -> u32 {
+      let mut result = 0u32;
+
+      while self.pos < self.len {
+        let b = self.bytes[self.pos];
+
+        if b.is_ascii_digit() {
+          // Convert ascii char to actual digit
+          let digit = b - b'0';
+          result *= 10;
+          result += digit as u32;
+          self.pos += 1;
+        }
+        else {
+          break;
+        }
+      }
+
+      result
+    }
+
     pub fn next_i32(&mut self) -> i32 {
       let mut result = 0;
 
@@ -225,20 +246,20 @@ pub mod sample_utils {
       }
     }
 
-    pub fn consume_until_char(&mut self, stop_char: char) -> &str {
+    pub fn consume_until_char(&mut self, stop_char: char) -> String {
       let start_pos = self.pos;
 
       while self.pos < self.len {
         let b = self.bytes[self.pos];
 
         if b as char == stop_char {
-          return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8");
+          return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8").parse().unwrap();
         }
 
         self.pos += 1
       }
 
-      ""
+      return std::str::from_utf8(&self.bytes[start_pos..self.pos]).expect("Invalid UTF-8").parse().unwrap();
     }
   }
 }

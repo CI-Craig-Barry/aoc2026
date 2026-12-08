@@ -129,6 +129,10 @@ pub fn task1(input: &[u8]) -> i64 {
     cur_id = next_edge_id;
   }
 
+  // TODO - Make this code way faster, find all 4 corners then do a simultaneous BFS
+  //        from each source at the same time (fill the queue with all 4 corners). Once
+  //        you do this the last step will contain 1 which will be the middle
+
   // Iterate in the y direction solving which ID corresponds to which coordinate across
   // the edge until we hit the midpoint
   let mut cur_id = y_connection;
