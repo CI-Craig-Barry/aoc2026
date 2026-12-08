@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use aoc2026::sample_utils::StringConsumer;
 use aoc2026::utils;
 
@@ -54,15 +54,46 @@ fn parse_graph(input: &[u8]) -> EdgeGraph {
   edges
 }
 
+type RawGraph = [[u16; 5]; 2027];
+
+fn parse_graph_raw(input: &[u8]) -> RawGraph {
+  let mut edges = [[0u16; 5]; 2027];
+  let mut consumer = StringConsumer::from_bytes(input);
+
+  // Parse edges
+  while let source_id = consumer.next_u16() && source_id != 0 {
+    consumer.skip(1);
+
+    while let dest_id = consumer.next_u16() && dest_id != 0 {
+      let src_len = &mut edges[source_id as usize][0];
+      *src_len += 1;
+      edges[source_id as usize][*src_len as usize] = dest_id;
+
+      let dest_len = &mut edges[dest_id as usize][0];
+      *dest_len += 1;
+      edges[dest_id as usize][*dest_len as usize] = source_id;
+
+      if consumer.is_end() || consumer.next() == '\n' {
+        break;
+      }
+    }
+  }
+
+  edges
+}
+
 fn coord_to_idx(coord: (u16, u16), width: usize) -> usize {
   (coord.0 as usize) + (coord.1 as usize * width)
 }
 
-fn find_any_corner(edges: &EdgeGraph) -> u16
+fn find_all_corners_raw(edges: &RawGraph) -> Vec<u16>
 {
-  *edges.iter()
-    .find(|(_, v)| v.len() == 2)
-    .unwrap().0
+  edges.iter()
+      .enumerate()
+      .filter(|(_, v)| v[0] == 2)
+      .map(|(id, _)| id as u16)
+      .take(4)
+      .collect()
 }
 
 /// Always gets the same corner so we don't need to worry about
@@ -81,110 +112,44 @@ fn find_consistent_corner(edges: &EdgeGraph) -> u16
 
 #[allow(unused_variables)]
 pub fn task1(input: &[u8]) -> i64 {
-  let mut edges = parse_graph(input);
+  let edges = parse_graph_raw(input);
+  let corners = find_all_corners_raw(&edges);
 
-  // Determine size of the grid
-  let num_ids = edges.len();
-  let grid_size = num_ids.isqrt();
-  let mid_point = grid_size / 2;
+  // BFS from all 4 corners simultaneously until they meet in the middle
+  let mut visited = [false; 2027];
+  let mut queue = VecDeque::with_capacity(1000);
+  queue.push_back(corners[0]);
+  queue.push_back(corners[1]);
+  queue.push_back(corners[2]);
+  queue.push_back(corners[3]);
+  visited[corners[0] as usize] = true;
+  visited[corners[1] as usize] = true;
+  visited[corners[2] as usize] = true;
+  visited[corners[3] as usize] = true;
 
-  //Find any corner
-  let corner_id = find_any_corner(&edges);
+  loop {
+    let num_at_level = queue.len();
 
-  // Treat one connection from the corner as the x direction & one
-  // as the y, this may not be correct but it doesn't matter for what we are doing
-  let corner_connections = edges.get_mut(&corner_id).unwrap();
-  let mut corner_connections_iter = corner_connections.iter();
-  let x_connection = *corner_connections_iter.next().unwrap();
-  let y_connection = *corner_connections_iter.next().unwrap();
+    for i in 0..num_at_level {
+      let cur = queue.pop_front().unwrap();
+      let neighbours = &edges[cur as usize][1..5];
 
-  // Start mapping know coordinates to ID
-  let mut coords_to_id = vec![0; num_ids];
-  coords_to_id[0] = corner_id;
-  coords_to_id[1] = x_connection;
-  coords_to_id[grid_size] = y_connection;
-  // Remove corner connections as we solve them to make iteration easier
-  corner_connections.clear(); // Remove x connection
-  edges.get_mut(&x_connection).unwrap().remove(&corner_id);
-  edges.get_mut(&y_connection).unwrap().remove(&corner_id);
-
-  // Iterate in the x direction solving which ID corresponds to which coordinate across
-  // the edge until we hit the midpoint
-  let mut cur_id = x_connection;
-  for x in 1..=mid_point {
-    // Find the ID of the next edge piece
-    let mut next_edge_id = 255u16;
-    for edge_id in edges[&cur_id].iter() {
-      if edges[edge_id].len() <= 3 {
-        next_edge_id = *edge_id;
-        break;
+      for &neighbour in neighbours {
+        if !visited[neighbour as usize] {
+          visited[neighbour as usize] = true;
+          queue.push_back(neighbour);
+        }
       }
     }
 
-    // Remove connections after we made them
-    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
-    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
-
-    coords_to_id[coord_to_idx((x as u16 + 1, 0), grid_size)] =  next_edge_id;
-    cur_id = next_edge_id;
-  }
-
-  // TODO - Make this code way faster, find all 4 corners then do a simultaneous BFS
-  //        from each source at the same time (fill the queue with all 4 corners). Once
-  //        you do this the last step will contain 1 which will be the middle
-
-  // Iterate in the y direction solving which ID corresponds to which coordinate across
-  // the edge until we hit the midpoint
-  let mut cur_id = y_connection;
-  for y in 1..=mid_point {
-    // Find the ID of the next edge piece
-    let mut next_edge_id = 255u16;
-    for edge_id in edges[&cur_id].iter() {
-      if edges[edge_id].len() <= 3 {
-        next_edge_id = *edge_id;
-        break;
-      }
-    }
-
-    // Remove connections after we made them
-    edges.get_mut(&cur_id).unwrap().remove(&next_edge_id);
-    edges.get_mut(&next_edge_id).unwrap().remove(&cur_id);
-
-    coords_to_id[coord_to_idx((0, y as u16 + 1), grid_size)] =  next_edge_id;
-    cur_id = next_edge_id;
-  }
-
-  // We have 2 edges filled in, we can now build rows down to the midpoint
-  for y in 1..=mid_point {
-    for x in 1..=mid_point {
-      // Get coordinates of point to the top & left
-      let left_point_id = &coords_to_id[coord_to_idx((x as u16 - 1, y as u16), grid_size)];
-      let top_point_id = &coords_to_id[coord_to_idx((x as u16, y as u16 - 1), grid_size)];
-
-      let next_id;
-      {
-        // Find next point
-        let left_point_connections = &edges.get(left_point_id).unwrap();
-        let top_point_connections = &edges.get(top_point_id).unwrap();
-        next_id = *top_point_connections.iter().find(|&&x| left_point_connections.contains(&x)).unwrap();
-      }
-
-      // Clear connections from top & left to the next id
-      let top_point_connections_2 = edges.get_mut(top_point_id).unwrap();
-      top_point_connections_2.clear();
-      let left_point_connections_2 = edges.get_mut(left_point_id).unwrap();
-      left_point_connections_2.remove(&next_id);
-
-      // Remove connections from next id to top & left
-      let next_id_connections = edges.get_mut(&next_id).unwrap();
-      next_id_connections.remove(&left_point_id);
-      next_id_connections.remove(&top_point_id);
-
-      coords_to_id[coord_to_idx((x as u16, y as u16), grid_size)] = next_id;
+    // If all BFS algorithm meet in the middle,
+    if(queue.len() == 1)
+    {
+      break;
     }
   }
 
-  coords_to_id[coord_to_idx((mid_point as u16, mid_point as u16), grid_size)].into()
+  queue.pop_front().unwrap() as i64
 }
 
 
