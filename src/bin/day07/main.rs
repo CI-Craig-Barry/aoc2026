@@ -1,5 +1,5 @@
 use std::cmp::PartialEq;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use aoc2026::{sample_utils, utils};
 use aoc2026::sample_utils::StringConsumer;
 
@@ -260,36 +260,72 @@ pub fn task1(input: &[u8]) -> I64tuple {
 }
 
 struct GaussianRow {
-  coefficients: BTreeMap<Uid, f32>,
+  /// Sparse coefficients as (column, value), kept sorted by column.
+  /// i.e. 2 * RDJ + 3 * CHR = 5 is stored as [(id of RDJ, 2), (id of CHR, 3)]
+  coefficients: Vec<(Uid, f32)>,
   rhs: (f32, f32)
 }
 
-impl GaussianRow {
-  fn normalize(&mut self, col: Uid) {
-    let pivot_val = *self.coefficients.get(&col).unwrap();
+const EPSILON: f32 = 1e-7;
 
-    for coeff in &mut self.coefficients {
-      *coeff.1 /= pivot_val;
-    }
-    self.rhs.0 /= pivot_val;
-    self.rhs.1 /= pivot_val;
+impl GaussianRow {
+  #[inline]
+  fn get(&self, col: Uid) -> Option<f32> {
+    self.coefficients.iter().find(|(c, _)| *c == col).map(|(_, v)| *v)
   }
 
-  fn eliminate_cols(&mut self, col: Uid, pivot_row: &GaussianRow) {
-    let factor = self.coefficients[&col];
 
-    for (col_idx, pivot_coefficient) in &pivot_row.coefficients {
-      let cur = *self.coefficients.get(col_idx).unwrap_or(&0.0);
-      let new_val = cur - (factor * pivot_coefficient);
-      if new_val.abs() < 1e-7 {
-        self.coefficients.remove(col_idx);
-      } else {
-        self.coefficients.insert(*col_idx, new_val);
+  fn eliminate(
+    &mut self,
+    col: Uid,
+    factor: f32,
+    pivot: &GaussianRow,
+    temp: &mut Vec<(Uid, f32)>,
+    mut on_new: impl FnMut(Uid),
+  ) {
+    // Clear temp array, we will fill this array with the new coefficients
+    // for this row & then swap it at the end. This is to eliminate the complexity
+    // of fill-in adding coefficients to the row, we iterate in order so we don't
+    // need to re-sort the temp every time
+    temp.clear();
+    let mut self_idx = 0;
+    let mut pivot_idx = 0;
+
+    // Iterate all coefficients on both rows. The
+    while self_idx < self.coefficients.len() || pivot_idx < pivot.coefficients.len() {
+      let s_variable_id = self.coefficients.get(self_idx).map_or(Uid::MAX, |e| e.0);
+      let p_variable_id = pivot.coefficients.get(pivot_idx).map_or(Uid::MAX, |e| e.0);
+
+      // Only this row contains the coefficient, can't be eliminated, keep as-is
+      if s_variable_id < p_variable_id {
+        temp.push(self.coefficients[self_idx]);
+        self_idx += 1;
+      }
+      // Only the pivot contains this coefficient, this will cause fill-in
+      else if p_variable_id < s_variable_id {
+        if p_variable_id != col {
+          temp.push((p_variable_id, -factor * pivot.coefficients[pivot_idx].1));
+          on_new(p_variable_id);
+        }
+        pivot_idx += 1;
+      }
+      // Both rows contain this coefficient, we can eliminate them
+      else
+      {
+        let v = self.coefficients[self_idx].1 - factor * pivot.coefficients[pivot_idx].1;
+        if s_variable_id != col && v.abs() >= EPSILON {
+          temp.push((s_variable_id, v));
+        }
+        self_idx += 1;
+        pivot_idx += 1;
       }
     }
 
-    self.rhs.0 -= factor * pivot_row.rhs.0;
-    self.rhs.1 -= factor * pivot_row.rhs.1;
+    // Swap coefficients out for the temp array
+    std::mem::swap(&mut self.coefficients, temp);
+
+    self.rhs.0 -= factor * pivot.rhs.0;
+    self.rhs.1 -= factor * pivot.rhs.1;
   }
 }
 
@@ -297,10 +333,8 @@ fn make_gaussian_row(
   key: Uid,
   instruction: &InstructionKind,
 ) -> GaussianRow {
-  //This stores a mapping of key -> coefficient, i.e. if the equation is
-  // 2 * RDJ + 3 * CHR = 5, then we will store coefficients[id of RDJ] = 2 & coefficients[id of CHR] = 3
-  let mut coefficients = BTreeMap::new();
-  coefficients.insert(key, 1f32);
+  let mut coefficients = Vec::with_capacity(3);
+  coefficients.push((key, 1f32));
 
   let rhs;
 
@@ -311,107 +345,148 @@ fn make_gaussian_row(
     },
     InstructionKind::AtRelative { src, x, y } => {
       // Set equation as 1*key - 1*src = x|y
-      coefficients.insert(*src, -1f32);
+      // Add coefficient in sorted order
+      if *src > key {
+        coefficients.push((*src, -1f32));
+      }
+      else {
+        coefficients.insert(0, (*src, -1f32))
+      }
       rhs = (*x as f32, *y as f32);
     },
     InstructionKind::IsBetween { a, b } => {
       // Set equation as 1*key - (1/2)*a - (1/2)*b = 0
-      coefficients.insert(*a, -0.5f32);
-      coefficients.insert(*b, -0.5f32);
+      coefficients.push((*a, -0.5f32));
+      coefficients.push((*b, -0.5f32));
+
+      // Sort coefficients by key order
+      coefficients.sort_unstable_by_key(|e| e.0);
       rhs = (0f32, 0f32);
     },
     _ => unreachable!("Unrecognized instruction kind")
   }
 
+  // Sort columns in variable order, makes elimination easier
+  // (& there's only 3 variables max so this isn't very expensive)
+
+
   GaussianRow { coefficients, rhs }
 }
 
-/// Use gaussian elimination to solve a system of linear equations, this particular version
-/// uses sparsity so we don't need to have a like 800x800 matrix and loop over a massive
-/// amount of zeros
-fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  target: Uid) -> (i64, i64) {
-  let mut pivot_row_idx = 0;
-  let mut target_row_idx = -1i32;
-  let num_rows = rows.len();
+/// Sparse forward elimination solving only for `target`. Every other column is
+/// eliminated first (X last), using a column -> rows index so each step only
+/// touches the rows that actually contain the column. Afterwards any remaining
+/// non-empty row is of the form c * X = rhs.
+fn gauss_sparse_solve(rows: &mut [GaussianRow], num_cols: usize, target: Uid) -> (i64, i64) {
 
-  // Iterate each column (which represents coefficients for a specific variable)
+  // Map which variables are contains in which rows, makes lookup very fast
+  // when determining a pivot (i.e. variable_in_rows[x] returns which rows contain a non-zero
+  // x coefficient)
+  let mut variables_in_rows = vec![Vec::new(); num_cols];
+  for (idx, row) in rows.iter().enumerate() {
+    for &(variable_id, _) in &row.coefficients {
+      variables_in_rows[variable_id as usize].push(idx as u32);
+    }
+  }
+
+  // Marks which rows are active
+  let mut active = vec![true; rows.len()];
+  // Re-usable temp for elimination
+  let mut temp = Vec::new();
+  let mut pivot = GaussianRow { coefficients: Vec::new(), rhs: (0.0, 0.0) };
+
+  // Iterate over each column in order (i.e. each variable)
   for col in 0..num_cols {
-    // Solve complete
-    if pivot_row_idx >= num_rows {
-      break;
-    }
-
-    // Calculate pivot, this is the row that contains the variable (i.e. column) that
-    // we want to pivot. We should pick the one with the lowest number of zeros in the row
-    // to make it solving easier
-    let mut best_row_idx = -1i32;
-    let mut min_num_nonzeros = u16::MAX;
-    for (idx, row) in rows[pivot_row_idx..num_rows].iter().enumerate() {
-      // Check if row contains the coefficient
-      let coeff = *row.coefficients.get(&(col as Uid)).unwrap_or(&0f32);
-      if coeff.abs() >= 1e-10 {
-        let num_nonzeros = row.coefficients.len();
-        if num_nonzeros < min_num_nonzeros.into() {
-          min_num_nonzeros = num_nonzeros as u16;
-          // Add back pivot_row_idx because the index is relative to the slice
-          best_row_idx = idx as i32 + pivot_row_idx as i32;
-        }
-      }
-    }
-
-    // No pivot found, therefore this variable is unsolvable, only an issue
-    // if its out actual target we are trying to solve for
-    if best_row_idx == -1 {
-      if col as Uid == target {
-        panic!("Target variable unsolvable")
-      }
-      // Ignore variable & skip to next
+    // This is the target, skip it for now. We do this so we can solve the target as the last
+    // active row which will mean it is the first one to be resolved when we do the bottom-up
+    // pass to solve
+    if col as Uid == target {
       continue;
     }
 
-    // Swap pivot row with best row
-    rows.swap(pivot_row_idx, best_row_idx as usize);
-    // If this is the variable we are targeting, keep track of where it lands
-    if col as Uid == target {
-      target_row_idx = pivot_row_idx as i32;
+    // Gets a mutable reference without annoying the borrow checker. This is alright
+    // as the column is eliminated after this check and we don't need the lookup any more
+    let rows_with_variable = std::mem::take(&mut variables_in_rows[col]);
+    let col = col as Uid;
+
+    // Find an active row that contains a non-zero value with the current column,
+    // we also prioritize the row with the least number of non-zeros as that requires
+    // the least elimination & has the least chance of fill-in
+    let mut best_idx = u32::MAX;
+    let mut best_len = usize::MAX;
+    for &row_idx in &rows_with_variable {
+      let row = &rows[row_idx as usize];
+      let row_len = row.coefficients.len();
+
+      if active[row_idx as usize] &&
+          row_len < best_len &&
+          row.get(col).is_some()
+      {
+        best_idx = row_idx;
+        best_len = row_len;
+      }
     }
 
-    // Normalize the row to the coefficient of the column we are on
-    let pivot_row = &mut rows[pivot_row_idx];
-    pivot_row.normalize(col as Uid);
+    // If no row contains a non-zero for this variable then its free & we skip it
+    if best_idx == u32::MAX {
+      continue;
+    }
 
-    // Iterator magic to split around the pivot row to prevent borrow checker issues
-    let (above, below_and_pivot) = rows[..num_rows].split_at_mut(pivot_row_idx);
-    let (pivot_row, below) = below_and_pivot.split_first_mut().unwrap();
-    // Eliminate step to remove column from all other rows
-    for row in above.iter_mut().chain(below.iter_mut()) {
-      // This can't be the pivot row & is needs to actually have the relevant coefficient
-      if !row.coefficients.contains_key(&(col as Uid)) {
+    active[best_idx as usize] = false;
+    // Copy the pivot row out so we can mutate other rows freely
+    pivot.coefficients.clear();
+    pivot.coefficients.extend_from_slice(&rows[best_idx as usize].coefficients);
+    pivot.rhs = rows[best_idx as usize].rhs;
+    let pivot_val = pivot.get(col).unwrap();
+
+    // Elimination step, this is the main part of gaussian elimination. The main idea
+    // here is that we are trying to zero out the lower triangle of the matrix, we are iterating
+    // over columns so we do this one column at a time. We take the current column and we want
+    // every row below us to have a non-zero in the current column, they should already have
+    // zeros in all previous columns due to previous iterations. The basic idea is we perform the following
+    // calculation on each column of the row: coeff[i] - f * pivot_coeffs[i] where f = coeffs[col] / pivot_val.
+    // This will keep the integrity of the equation but the value of f is set in such a way it will cancel
+    // out the variable leading to a zero value. However this can cause 'fill-in' where we add variables
+    // right of the column we are filling in, this is fine & expected but it does mess with our data
+    // structures (hence we use a temp array to write the new values & swap them out). Basically once
+    // this is achieved the we will have a matrix that looks like this (small example):
+    // | * * * * | * \
+    // | _ * * * | * \
+    // | _ _ * * | * \
+    // | _ _ _ * | * \
+    // Therefore the bottom row would be something like 3x = 9, therefore we know x is 3 & we can
+    // substitute moving upwards to solve every variable as there is only 1 additional unknown
+    // added each column
+    for &row_idx in &rows_with_variable {
+      // Skip rows that are in-active, you can think of these as rows in the matrix
+      // that are above us in the matrix. We don't actually swap rows so the active
+      // row keeps track of this as we go
+      if !active[row_idx as usize] {
         continue;
       }
 
-      row.eliminate_cols(col as Uid, &pivot_row);
-    }
-
-    // Exit check, only works if we've identified the target row
-    // (i.e. found the pivot for the column of the target).
-    // Basically checking if we solved the target variable
-    if target_row_idx != -1 {
-      let target_row = &rows[target_row_idx as usize];
-
-      // If only 1 coefficient left then its solved
-      if target_row.coefficients.len() == 1
-      {
-        // Sanity check that the remaining coefficient is the correct one
-        assert_eq!(target, *target_row.coefficients.iter().next().unwrap().0 as Uid);
-        return (target_row.rhs.0.round() as i64, target_row.rhs.1.round() as i64);
+      let row = &mut rows[row_idx as usize];
+      // If this row contains the coefficient value
+      if let Some(value) = row.get(col) {
+        row.eliminate(col,
+                      value / pivot_val,
+                      &pivot,
+                      &mut temp,
+                      |col| variables_in_rows[col as usize].push(row_idx)
+        );
       }
     }
-
-    pivot_row_idx += 1;
   }
 
-  panic!("Target variable depends on unsolvable variables")
+  // All that's left in active rows is X
+  for (row, _) in rows.iter().zip(&active).filter(|(row, a)| **a && !row.coefficients.is_empty()) {
+    assert_eq!(row.coefficients.len(), 1);
+    let (c, v) = row.coefficients[0];
+    assert_eq!(c, target);
+    return ((row.rhs.0 / v).round() as i64, (row.rhs.1 / v).round() as i64);
+  }
+
+  panic!("Target variable unsolvable")
 }
 
 /// Every definition (including repeated keys) is a linear equation over node
@@ -421,11 +496,11 @@ pub fn task2(input: &[u8]) -> I64tuple {
   let target = dictionary[b"X".as_slice()];
   let num_cols = dictionary.len();
 
-  let mut gaussian_rows = instructions.iter()
+  let mut gaussian_rows: Vec<GaussianRow> = instructions.iter()
     .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind))
     .collect();
 
-  let target = gauss_jordan_sparse_solve(&mut gaussian_rows, num_cols, target);
+  let target = gauss_sparse_solve(&mut gaussian_rows, num_cols, target);
 
   I64tuple(target.0, target.1)
 }
