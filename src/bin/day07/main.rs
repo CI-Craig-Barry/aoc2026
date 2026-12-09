@@ -260,8 +260,8 @@ pub fn task1(input: &[u8]) -> I64tuple {
 }
 
 struct GaussianRow {
-  coefficients: BTreeMap<Uid, f64>,
-  rhs: f64
+  coefficients: BTreeMap<Uid, f32>,
+  rhs: (f32, f32)
 }
 
 impl GaussianRow {
@@ -271,7 +271,8 @@ impl GaussianRow {
     for coeff in &mut self.coefficients {
       *coeff.1 /= pivot_val;
     }
-    self.rhs /= pivot_val;
+    self.rhs.0 /= pivot_val;
+    self.rhs.1 /= pivot_val;
   }
 
   fn eliminate_cols(&mut self, col: Uid, pivot_row: &GaussianRow) {
@@ -280,45 +281,44 @@ impl GaussianRow {
     for (col_idx, pivot_coefficient) in &pivot_row.coefficients {
       let cur = *self.coefficients.get(col_idx).unwrap_or(&0.0);
       let new_val = cur - (factor * pivot_coefficient);
-      if new_val.abs() < 1e-10 {
+      if new_val.abs() < 1e-7 {
         self.coefficients.remove(col_idx);
       } else {
         self.coefficients.insert(*col_idx, new_val);
       }
     }
 
-    self.rhs -= factor * pivot_row.rhs;
+    self.rhs.0 -= factor * pivot_row.rhs.0;
+    self.rhs.1 -= factor * pivot_row.rhs.1;
   }
 }
 
 fn make_gaussian_row(
   key: Uid,
   instruction: &InstructionKind,
-  coordinate: u8 // 0 for x axis, 1 for y axis
 ) -> GaussianRow {
   //This stores a mapping of key -> coefficient, i.e. if the equation is
   // 2 * RDJ + 3 * CHR = 5, then we will store coefficients[id of RDJ] = 2 & coefficients[id of CHR] = 3
   let mut coefficients = BTreeMap::new();
-  coefficients.insert(key, 1f64);
+  coefficients.insert(key, 1f32);
 
   let rhs;
-  let pick = |x: i32, y: i32| if coordinate == 0 { x } else { y } as f64;
 
   match instruction {
     InstructionKind::At { x, y } => {
       // Set equation as 1*key = x|y
-      rhs = pick(*x, *y);
+      rhs = (*x as f32, *y as f32);
     },
     InstructionKind::AtRelative { src, x, y } => {
       // Set equation as 1*key - 1*src = x|y
-      coefficients.insert(*src, -1f64);
-      rhs = pick(*x, *y);
+      coefficients.insert(*src, -1f32);
+      rhs = (*x as f32, *y as f32);
     },
     InstructionKind::IsBetween { a, b } => {
       // Set equation as 1*key - (1/2)*a - (1/2)*b = 0
-      coefficients.insert(*a, -0.5f64);
-      coefficients.insert(*b, -0.5f64);
-      rhs = 0f64;
+      coefficients.insert(*a, -0.5f32);
+      coefficients.insert(*b, -0.5f32);
+      rhs = (0f32, 0f32);
     },
     _ => unreachable!("Unrecognized instruction kind")
   }
@@ -329,7 +329,7 @@ fn make_gaussian_row(
 /// Use gaussian elimination to solve a system of linear equations, this particular version
 /// uses sparsity so we don't need to have a like 800x800 matrix and loop over a massive
 /// amount of zeros
-fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  target: Uid) -> i64 {
+fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  target: Uid) -> (i64, i64) {
   let mut pivot_row_idx = 0;
   let mut target_row_idx = -1i32;
   let num_rows = rows.len();
@@ -348,7 +348,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
     let mut min_num_nonzeros = u16::MAX;
     for (idx, row) in rows[pivot_row_idx..num_rows].iter().enumerate() {
       // Check if row contains the coefficient
-      let coeff = *row.coefficients.get(&(col as Uid)).unwrap_or(&0f64);
+      let coeff = *row.coefficients.get(&(col as Uid)).unwrap_or(&0f32);
       if coeff.abs() >= 1e-10 {
         let num_nonzeros = row.coefficients.len();
         if num_nonzeros < min_num_nonzeros.into() {
@@ -404,7 +404,7 @@ fn gauss_jordan_sparse_solve(rows : &mut Vec<GaussianRow>, num_cols: usize,  tar
       {
         // Sanity check that the remaining coefficient is the correct one
         assert_eq!(target, *target_row.coefficients.iter().next().unwrap().0 as Uid);
-        return target_row.rhs.round() as i64;
+        return (target_row.rhs.0.round() as i64, target_row.rhs.1.round() as i64);
       }
     }
 
@@ -421,16 +421,11 @@ pub fn task2(input: &[u8]) -> I64tuple {
   let target = dictionary[b"X".as_slice()];
   let num_cols = dictionary.len();
 
-  let mut gaussian_rows_x = instructions.iter()
-    .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind, 0))
+  let mut gaussian_rows = instructions.iter()
+    .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind))
     .collect();
 
-  let mut gaussian_rows_y = instructions.iter()
-    .map(|(key, instruction)| make_gaussian_row(*key, &instruction.kind, 1))
-    .collect();
+  let target = gauss_jordan_sparse_solve(&mut gaussian_rows, num_cols, target);
 
-  let target_x = gauss_jordan_sparse_solve(&mut gaussian_rows_x, num_cols, target);
-  let target_y = gauss_jordan_sparse_solve(&mut gaussian_rows_y, num_cols, target);
-
-  I64tuple(target_x, target_y)
+  I64tuple(target.0, target.1)
 }
