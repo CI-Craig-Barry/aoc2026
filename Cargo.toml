@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 colored = "3.0.0"
+rand = "0.10.5"
 
 [dev-dependencies]
 criterion = { version = "0.8.1", features = ["html_reports"] }

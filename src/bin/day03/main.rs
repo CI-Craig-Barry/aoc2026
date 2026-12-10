@@ -1,7 +1,7 @@
 use std::cmp::min;
 use aoc2026::utils;
 
-pub fn get_details<'a>() -> utils::ExecDetails<'a, i64, i64> {
+pub fn get_details<'a>() -> utils::ExecDetails<'a, i32, i32> {
   return utils::ExecDetails {
     day: 3,
     samples: &[
@@ -22,64 +22,58 @@ fn main() {
 
 struct Grid<'a>
 {
-  width: usize,
-  stride: usize, // Length of row in input, width + 1 in practice
-  height: usize,
+  width: i32,
+  stride: i32, // Length of row in input, width + 1 in practice
+  height: i32,
   input: &'a [u8],
-  tree_idxs: Vec<usize>,
+  tree_idxs: Vec<i32>,
   tree_coords: Vec<(i32, i32)>
 }
 
 impl Grid<'_>
 {
   #[inline]
-  fn idx_to_coord(&self, idx: usize) -> (i32, i32)
+  fn idx_to_coord(&self, idx: i32) -> (i32, i32)
   {
     (
       (idx % self.stride) as i32,
-      (idx / (self.height + 1)) as i32
+      (idx / self.stride) as i32
     )
   }
 
 
   #[inline]
-  fn coord_to_idx(&self, coord: (i32, i32)) -> usize
+  fn coord_to_idx(&self, coord: (i32, i32)) -> i32
   {
-    coord.0 as usize + (coord.1 as usize * self.stride)
+    coord.0 + (coord.1 * self.stride)
   }
 
 
   #[inline]
   fn has_tree(&self, x_pos: i32, y_pos: i32) -> bool
   {
-    // No need to top the top boundary given implementation
-    if !(x_pos >= 0 && x_pos < self.width as i32 && y_pos < self.height as i32)
-    {
-      return false;
-    }
-
     let idx = self.coord_to_idx((x_pos, y_pos));
-    self.input[idx] == b'#'
+    self.input[idx as usize] == b'#'
   }
 }
 
 // Given the top 2 indexes of a square (assumed trees & within the grid). Does this
 // form a square on the grid (no validation done that bottom points are within the
 // grid, must be managed by the caller
-fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: usize, idx2: usize) -> bool
+fn is_unrotated_square_given_top_idxs(grid: &Grid, idx1: i32, idx2: i32) -> bool
 {
   assert!(idx1 < idx2);
 
   let size = idx2 - idx1;
 
   let br_idx = idx2 + (grid.stride * size);
-  if grid.input[br_idx] != b'#'
+  if grid.input[br_idx as usize] != b'#'
   {
     return false;
   }
 
-  let bl_idx = idx1 + (grid.stride * size);
-  grid.input[bl_idx] == b'#'
+  let bl_idx = idx1 + (grid.stride as i32 * size);
+  grid.input[bl_idx as usize] == b'#'
 }
 
 /// Given the top-left & top-right points of a square determine if the grid
@@ -95,7 +89,6 @@ fn is_diagonal_sq(
   // Skip checking if tr tree exists, caller will do it
 
   let br = (tr.0 + vec_to_tr_clockwise.0, tr.1 + vec_to_tr_clockwise.1);
-  // Calling code checks this is within the grid
   if !grid.has_tree(br.0, br.1)
   {
     return false;
@@ -107,24 +100,23 @@ fn is_diagonal_sq(
 }
 
 
-pub fn task1(input: &[u8]) -> i64
+pub fn task1(input: &[u8]) -> i32
 {
-  let width = input.len().isqrt();
-  let stride = width + 1;
-  let height = (input.len() / stride) + 1;
+  let size = input.len().isqrt() as i32;
+  let stride = size + 1;
 
   let mut grid = Grid {
-    width,
+    width: size,
     stride,
-    height,
+    height: size,
     input,
     tree_coords: vec![],
-    tree_idxs: Vec::with_capacity((width * height) / 10)
+    tree_idxs: Vec::with_capacity((size * size) as usize / 10)
   };
 
   //Parse grid
   for (idx, _b) in input.iter().enumerate().filter(|&(_, &b)| b == b'#') {
-    grid.tree_idxs.push(idx);
+    grid.tree_idxs.push(idx as i32);
   }
 
   let mut count = 0;
@@ -135,8 +127,8 @@ pub fn task1(input: &[u8]) -> i64
     let grid_pos = grid.idx_to_coord(root_idx);
     // Find max size of the the square is the length to the nearest boundary
     // (only check down + right as those are the directions we are searching)
-    let max_size = min(grid.width - grid_pos.0 as usize,
-                       grid.height - grid_pos.1 as usize);
+    let max_size = min(grid.width - grid_pos.0,
+                       grid.height - grid_pos.1);
     let end_max_square_idx = root_idx + max_size;
 
     //Iterate each other square with a tree on it until we hit the next row
@@ -155,21 +147,17 @@ pub fn task1(input: &[u8]) -> i64
 }
 
 #[allow(unused_variables)]
-pub fn task2(input: &[u8]) -> i64 {
-  let size = input.len().isqrt();
+pub fn task2(input: &[u8]) -> i32 {
+  let size = input.len().isqrt() as i32;
   let stride = size + 1;
 
   // Store only coordinates of the actual trees
   let mut tree_coords = Vec::with_capacity(1024);
-  for (idx, b) in input.iter().enumerate() {
-    if *b == b'#' {
-      tree_coords.push(
-        (
-          (idx % stride) as i32,
-          (idx / (size + 1)) as i32
-        )
-      );
-    }
+  for (idx, _b) in input.iter().enumerate().filter(|&(_, &b)| b == b'#') {
+    tree_coords.push((
+      (idx as i32 % stride),
+      (idx as i32 / stride)
+    ));
   }
 
   let grid = Grid {
@@ -189,24 +177,22 @@ pub fn task2(input: &[u8]) -> i64 {
   let mut count = 0;
   for i1 in 0..num_idxs {
     let c1 = &grid.tree_coords[i1];
-    let max_y = size.min((c1.0 + c1.1) as usize) as i32;
+    let max_y = size.min(c1.0 + c1.1);
 
     for i2 in i1+1..num_idxs {
       let c2 = &grid.tree_coords[i2];
 
+      // If we break this y limit all squares fall outside the bounds, we
+      // can skip the rest of this iteration
+      if c2.1 > max_y {
+        break;
+      }
       // No need to check y axis as that will always be true as coordiantes
       // are passed left-to-right line by line & i2 is always ahead of i1. Otherwise
       // we only do the check if c2.x > c1.x so we are only finding squares in one
       // direction & not dealing with duplicates
-      if c2.0 > c1.0 {
-        if is_diagonal_sq(&grid, *c1, *c2) {
-          count += 1;
-        }
-      }
-      // If we break this y limit all squares fall outside the bounds, we
-      // can skip the rest of this iteration
-      else if c2.1 > max_y {
-        break;
+      else if c2.0 > c1.0 && c2.1 + (c2.0 - c1.0) < size as i32 {
+        count += if is_diagonal_sq(&grid, *c1, *c2) { 1 } else { 0 }
       }
     }
   }
