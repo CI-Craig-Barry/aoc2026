@@ -151,6 +151,11 @@ pub mod sample_utils {
       self.bytes = rest;
       *b
     }
+    
+    #[inline]
+    pub fn peek(&self) -> u8 {
+      self.bytes[0]
+    }
 
     /// Parse an unsigned run of ASCII digits (stops at the first non-digit)
     #[inline(always)]
@@ -182,6 +187,9 @@ pub mod sample_utils {
     /// Parses digits only; a leading '-' is not handled
     #[inline]
     pub fn next_i32(&mut self) -> i32 { self.parse_digits() }
+
+    #[inline]
+    pub fn next_i64(&mut self) -> i64 { self.parse_digits() }
 
     #[inline]
     pub fn consume_string(&mut self) -> &'a str {
